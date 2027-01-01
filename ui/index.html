@@ -1,0 +1,88 @@
+<!doctype html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'unsafe-inline'; media-src blob:; img-src data:; form-action 'none'; base-uri 'none'">
+<title>自在豆 FreeBean</title>
+<style>/*STYLE*/</style>
+</head>
+<body>
+<aside>
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#def9f7"/><path d="M6 13v4m4.5-8v12m4.5-9v6m4.5-11v16m4.5-10v4" stroke="#0c4951" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="9.5" r="1.7" fill="#f67d49"/></svg>FreeBean <small>自在豆</small></div>
+  <section class="hardware">
+    <svg viewBox="0 0 200 144" class="recorder" role="img" aria-label="D3200">
+      <defs>
+        <linearGradient id="steel"><stop stop-color="#8793a1"/><stop offset=".08" stop-color="#c1c6cc"/><stop offset=".35" stop-color="#7b8590"/><stop offset=".58" stop-color="#a3abb6"/><stop offset=".81" stop-color="#e5e7e8"/><stop offset=".96" stop-color="#979faa"/><stop offset="1" stop-color="#e0e3ea"/></linearGradient>
+        <linearGradient id="bevel" x2=".5" y2="1"><stop stop-color="#fff"/><stop offset=".6" stop-color="#b7bec7"/><stop offset=".88" stop-color="#f7f9fb"/><stop offset="1" stop-color="#89939e"/></linearGradient>
+        <radialGradient id="face" cx=".24" cy=".06" r="1"><stop stop-color="#fbfcff"/><stop offset=".58" stop-color="#c6cbd2"/><stop offset=".87" stop-color="#e9edf2"/><stop offset=".97" stop-color="#fafbfd"/><stop offset="1" stop-color="#d9dee5"/></radialGradient>
+        <radialGradient id="shade"><stop stop-color="#021b27" stop-opacity=".7"/><stop offset="1" stop-color="#021b27" stop-opacity="0"/></radialGradient>
+        <pattern id="mesh" width="2.5" height="2.5" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r=".9" fill="#222938"/></pattern>
+        <g id="mic"><rect x="-10" y="-3" width="20" height="6" rx="3" fill="#a4aeb9" stroke="#fff" stroke-width=".75"/><rect x="-9.5" y="-2.8" width="19" height="5.3" rx="2.6" fill="url(#mesh)"/></g>
+      </defs>
+      <ellipse cx="106" cy="125" rx="75" ry="14" fill="url(#shade)"/>
+      <g transform="translate(100 67) rotate(-33)">
+        <path d="M-56 0v26a56 43 0 0 0 112 0V0" fill="url(#steel)" stroke="#6d7883" stroke-width=".8"/>
+        <ellipse cy="3" rx="56.3" ry="44" fill="#57626c"/>
+        <ellipse rx="56.4" ry="45" fill="url(#bevel)"/>
+        <ellipse cy="-2" rx="54" ry="42" fill="url(#face)"/>
+        <path d="M-18 59Q0 64 18 59V66Q0 71-18 66Z" fill="url(#bevel)" stroke="#69707e" stroke-width=".6"/>
+        <path d="M48 33Q58 23 57 10Q63 9 62 19Q61 31 53 37Z" fill="url(#steel)" stroke="#838992" stroke-width=".8"/>
+        <use href="#mic" y="-36"/><use href="#mic" y="32"/>
+        <circle cx="-32" cy="53" r="1.6" fill="#434a54"/>
+        <ellipse id="led" cy="-29" rx="2.7" ry="1.8" fill="#fc893b"/>
+      </g>
+    </svg>
+    <h2>soundcore Work</h2>
+    <div id="device"></div>
+    <button id="connect" class="cta"></button>
+    <button id="disconnect" hidden></button>
+    <div id="metrics" hidden><div id="battery"></div><progress id="space" max="100"></progress><div id="capacity"></div></div>
+  </section>
+  <nav>
+    <button data-tab="device"><i data-icon="disc"></i><b></b><span></span></button>
+    <button data-tab="new"><i data-icon="download"></i><b></b><span></span></button>
+    <button data-tab="clean"><i data-icon="check"></i><b></b><span></span></button>
+    <button data-tab="local"><i data-icon="folder"></i><b></b><span></span></button>
+  </nav>
+  <div class="foot"><button id="help"><i data-icon="help"></i><b></b></button><button id="lang"></button></div>
+</aside>
+<main>
+  <header>
+    <div><h1 id="heading"></h1><div id="summary"></div></div>
+    <button id="refresh"><i data-icon="refresh"></i><b></b></button>
+    <button id="copyNew" class="primary" hidden></button>
+  </header>
+  <section class="destination">
+    <button id="reveal"><i data-icon="folder"></i><b></b></button><button id="choose"></button>
+  </section>
+  <div id="welcome" hidden>
+    <div id="intro"><div class="art" aria-hidden="true"><i data-icon="disc"></i><svg width="104" height="50" viewBox="0 0 104 50"><path d="M5 23v4m8-11v18m8-24v30m8-22v14m8-25v36m8-28v20m8-14v8m8-5v2m7-1h30m-8-8 8 8-8 8" stroke="currentColor" stroke-linecap="round" stroke-width="3.5" stroke-linejoin="round" fill="none"/></svg><i data-icon="folder"></i></div>
+      <h2 id="motto"></h2><p id="pitch"></p>
+      <button class="primary" id="start"></button>
+    </div>
+  </div>
+  <section class="tools">
+    <label class="search"><i data-icon="search"></i><input id="search" type="search"></label>
+    <select id="order"><option value="newest"></option><option value="oldest"></option><option value="longest"></option><option value="shortest"></option></select>
+  </section>
+  <div class="table">
+    <table><thead><tr><th class="check"><input id="all" type="checkbox"></th><th class="listen"></th><th id="date"></th><th id="duration"></th><th id="marksLabel"></th><th id="state"></th></tr></thead>
+    <tbody id="files"></tbody></table>
+    <div class="empty" id="empty" hidden></div>
+  </div>
+  <section id="player" hidden>
+    <div class="line"><strong id="now"></strong><button id="closePlayer">×</button></div>
+    <audio id="audio" controls preload="metadata"></audio><div id="marks"></div>
+  </section>
+  <section class="bar" id="bar" hidden>
+    <span id="selected"></span>
+    <button id="copy"></button><button id="move"></button>
+    <button class="danger" id="remove"></button>
+  </section>
+  <footer><div><output role="status" id="status"></output><progress id="progress" max="100" hidden></progress></div><button hidden id="abort"></button></footer>
+</main>
+<dialog id="modal" aria-labelledby="prompt"><h2 id="prompt"></h2><p id="reason"></p><div id="checklist"></div>
+  <div class="choices"><button id="cancel" autofocus></button><button id="confirm" class="primary"></button></div>
+</dialog>
+<script>/*JS*/</script></body></html>

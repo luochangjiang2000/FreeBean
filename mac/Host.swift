@@ -1,0 +1,179 @@
+import AppKit
+import WebKit
+
+private let languageLock = NSLock()
+private var chinese = (UserDefaults.standard.string(forKey: "language") ?? Locale.preferredLanguages.first ?? "en").hasPrefix("zh")
+private var useChinese: Bool {
+    get { languageLock.withLock { chinese } }
+    set { languageLock.withLock { chinese = newValue } }
+}
+func tr(_ zh: String, _ en: String) -> String { useChinese ? zh : en }
+
+struct HostError: LocalizedError {
+    let message: String
+    init(_ zh: String, _ en: String) { message = tr(zh, en) }
+    var errorDescription: String? { message }
+}
+
+func trusted(_ message: WKScriptMessage, view: WKWebView?, home: URL?) -> Bool {
+    guard let home, let view else { return false }
+    return home.isFileURL && message.frameInfo.isMainFrame && message.webView === view
+        && message.frameInfo.request.url == home && view.url == home
+}
+
+/// The page sends IDs, never paths. The chosen directory is set only by NSOpenPanel.
+/// Keep WK IPC messages small even for long recordings. Operations are serialized on
+/// a worker queue; UI requests such as folder selection stay on the main thread.
+final class Host: NSObject, WKScriptMessageHandlerWithReply {
+    weak var view: WKWebView?
+    weak var radio: Radio?
+    var home: URL?
+    private let queue = DispatchQueue(label: "cc.tokenmind.freebean.library", qos: .userInitiated)
+    private let key = "exportFolder"
+    private var folder: URL?
+    private let files = Transfers()
+    private var choosing = false
+
+    override init() {
+        super.init()
+        if let path = UserDefaults.standard.string(forKey: key), path.hasPrefix("/") {
+            folder = URL(fileURLWithPath: path, isDirectory: true)
+        }
+    }
+
+    typealias Reply = (Any?, String?) -> Void
+
+    func userContentController(_ userContentController: WKUserContentController, didReceive message: WKScriptMessage,
+                               replyHandler reply: @escaping Reply) {
+        guard trusted(message, view: view, home: home), let window = view?.window,
+              let body = message.body as? [String: Any], let op = body["op"] as? String else {
+            return reply(nil, tr("无效的本机请求", "Invalid local request"))
+        }
+        if op == "language" {
+            if let lang = body["lang"] as? String, ["zh", "en"].contains(lang) {
+                useChinese = lang == "zh"
+                UserDefaults.standard.set(lang, forKey: "language")
+            }
+            return reply(true, nil)
+        }
+        if op == "cancelDelete" { radio?.cancelDelete(); return reply(true, nil) }
+        if op == "confirmDelete", let radio, let ids = body["ids"] as? [Int] {
+            return radio.confirmDelete(ids: ids, window: window, reply: reply)
+        }
+        guard !choosing else { return reply(nil, tr("请先完成目录选择", "Finish selecting the folder first")) }
+        if op == "choose" {
+            choosing = true
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.directoryURL = folder
+            panel.prompt = tr("选择导出目录", "Choose Export Folder")
+            panel.beginSheetModal(for: window) { [self] result in
+                choosing = false
+                if result == .OK, let url = panel.url, url.isFileURL {
+                    radio?.cancelDelete()
+                    folder = url.resolvingSymlinksInPath()
+                    UserDefaults.standard.set(folder?.path, forKey: key)
+                }
+                dispatch("list", body: [:], reply: reply)
+            }
+            return
+        }
+        if op == "reveal" {
+            guard let folder, let properties = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
+                  properties.isDirectory == true, properties.isPackage != true,
+                  folder.resolvingSymlinksInPath().standardizedFileURL.path == folder.standardizedFileURL.path,
+                  NSWorkspace.shared.open(folder) else {
+                return reply(nil, tr("请重新选择导出目录", "Please select the export folder again"))
+            }
+            return reply(true, nil)
+        }
+        dispatch(op, body: body, reply: reply)
+    }
+
+    private func dispatch(_ op: String, body: [String: Any], reply: @escaping Reply) {
+        let session = radio?.connectedSession
+        queue.async { [files, folder, weak radio] in
+            do {
+                let result = try files.handle(op, body, root: folder)
+                DispatchQueue.main.async { [weak radio] in
+                    if op == "verify", let id = body["id"] as? Int, let session {
+                        radio?.verifiedCopy(id, session: session)
+                    }
+                    reply(result, nil)
+                }
+            } catch {
+                files.clear()
+                let detail = error.localizedDescription
+                DispatchQueue.main.async { reply(nil, detail) }
+            }
+        }
+    }
+}
+
+private final class Transfers {
+    private let limit = 512 * 1024 * 1024
+    private let partSize = 384 * 1024 // divisible by 3 so concatenated base64 has no interior padding
+    private var data = Data()
+    private var root: URL?
+    private var mode = ""
+    private var offset = 0
+
+    func clear() {
+        data = Data()
+        offset = 0
+        root = nil
+        mode = ""
+    }
+
+    func handle(_ op: String, _ body: [String: Any], root: URL?) throws -> Any {
+        if op == "clear" { clear(); return true }
+        if op == "list", root == nil { return ["folder": "", "records": []] as [String: Any] }
+        guard let root, (try? root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]).isDirectory) == true,
+              root.resolvingSymlinksInPath().standardizedFileURL.path == root.standardizedFileURL.path else {
+            throw HostError("请先选择有效的导出目录", "Please choose an available export folder")
+        }
+        let library = BeanLibrary(root: root)
+        let invalid = HostError("文件传输中断，请重新操作", "Transfer interrupted. Please try again.")
+        if op == "list" { return ["folder": root.path, "records": try library.list()] as [String: Any] }
+        if op == "write" {
+            guard let text = body["base64"] as? String, text.utf8.count <= partSize * 4 / 3,
+                  let bytes = Data(base64Encoded: text), !bytes.isEmpty,
+                  let pos = body["offset"] as? Int else { throw invalid }
+            if pos == 0 { clear(); mode = "write"; self.root = root }
+            guard mode == "write", self.root == root, pos == data.count, data.count + bytes.count <= limit else { throw invalid }
+            data.append(bytes)
+            return data.count
+        }
+        if op == "read" {
+            guard self.root == root, mode == "read", offset < data.count else { throw invalid }
+            let next = min(offset + partSize, data.count)
+            let value = data[offset..<next].base64EncodedString()
+            offset = next
+            let more = offset < data.count
+            if !more { clear() }
+            return ["chunk": value, "more": more] as [String: Any]
+        }
+        guard let id = body["id"] as? Int, id > 0, id < Int(UInt32.max) else { throw invalid }
+        switch op {
+        case "save":
+            defer { clear() }
+            guard mode == "write", self.root == root, body["length"] as? Int == data.count,
+                  let ms = body["ms"] as? Int, let marks = body["marks"] as? [Int] else { throw invalid }
+            return try library.save(id: id, ms: ms, marks: marks, data: data)
+        case "verify":
+            return try library.verify(id: id)
+        case "audio":
+            clear()
+            data = try library.audioData(id: id)
+            guard !data.isEmpty, data.count <= limit else { throw invalid }
+            mode = "read"
+            self.root = root
+            return try handle("read", [:], root: root)
+        default:
+            throw invalid
+        }
+    }
+}

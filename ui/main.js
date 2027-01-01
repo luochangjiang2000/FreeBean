@@ -1,0 +1,406 @@
+import {D3200BrowserClient} from './d3200BrowserClient.js'
+import {inventory, assertMatch, cleanup} from './manager.js'
+import {bleText as t} from './protocol.js'
+
+const $=id=>document.getElementById(id)
+const call=(op,args)=>window.freebean.call(op,args)
+const icons={
+  disc:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0 M15 12a3 3 0 1 1-6 0 3 3 0 1 1 6 0',
+  check:'M4 5h16M9 5V3h6v2M6 5l1 16h10l1-16M9 12l2 2 4-4',
+  download:'M12 3v12m-5-5 5 5 5-5M4 15v5h16v-5',
+  folder:'M3 6V4h6l2 3h10v12H3zM3 10h18',
+  refresh:'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-15-3m-1 5a8 8 0 0 0 15 3',
+  help:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4 3q-1 .4-1 2m0 3v.1',
+  play:'M7 4v16l12-8z',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+}
+const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="'+(name==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[name]+'"/></svg>'
+for (const i of document.querySelectorAll('i[data-icon]')) i.innerHTML=icon(i.dataset.icon)
+
+const nav=[...document.querySelectorAll('[data-tab]')]
+const audio=$('audio')
+const table=document.querySelector('.table')
+const tools=document.querySelector('.tools')
+let library=[],folder='',client=null,tab='local',rows=[],busy=false,soundURL=null,transfer='',done=0
+const selected=new Set()
+const proofs=new Map()
+const online=()=>!!client?.snapshot().connected
+const picked=()=>rows.filter(r=>selected.has(r.id))
+const dateFormat=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'medium'})
+const date=id=>dateFormat.format(new Date(id*1000))
+const total=n=>t(n+' 条',n+(n===1?' recording':' recordings'))
+function duration(ms,precise=false) {
+  const n=Math.floor(ms/1000)
+  const stamp=[Math.floor(n/3600),Math.floor(n/60)%60,n%60].map(x=>String(x).padStart(2,'0')).join(':')
+  return (n>=3600?stamp:stamp.slice(3)) + (precise||ms<60000?'.'+String(Math.floor(ms%1000/10)).padStart(2,'0'):'')
+}
+function note(text,warn=false) {
+  $('status').textContent=text
+  $('status').classList.toggle('warn',warn)
+}
+let words
+function translate(english) {
+  document.documentElement.lang=english?'en':'zh-CN'
+  words={
+    device:t('设备录音','Recorder'),new:t('未导出','Not exported'),clean:t('待清理','Backed up'),
+    local:t('本机录音','Local recordings'),imported:t('已导出','Exported'),error:t('需检查','Check file')
+  }
+  for (const b of nav) b.querySelector('b').textContent=words[b.dataset.tab]
+  const keys={
+    connect:t('连接录音豆','Connect recorder'),disconnect:t('断开连接','Disconnect'),
+    help:t('使用说明','Guide'),lang:t('English','中文'),refresh:t('刷新','Refresh'),
+    copyNew:t('导出全部新录音','Export all new'),copy:t('导出所选','Export selected'),
+    move:t('移动到本机','Move to Mac'),remove:t('清理设备副本','Remove copies'),
+    date:t('录音时间 · 本地时区','Recorded · local time'),duration:t('时长','Length'),
+    marksLabel:t('标记','Marks'),state:t('状态','Status'),abort:t('中止传输','Stop transfer'),
+    motto:t('让你的录音，回到你手里。','Your recordings, back in your hands.'),
+    pitch:t('选一个保存录音的文件夹，再通过蓝牙连接录音豆。音频和双击标记一起导出，原件保留在豆里。','Choose a folder and connect your D3200 over Bluetooth. Export audio and double-tap marks together, keeping the originals on your recorder.'),
+    start:t('选择导出文件夹','Choose export folder')
+  }
+  for(const [id,label] of Object.entries(keys)) ($(id).querySelector('b')||$(id)).textContent=label
+  $('search').placeholder=t('搜索日期或录音编号','Search by date or recording ID')
+  $('order').setAttribute('aria-label',t('排序','Sort'))
+  $('all').setAttribute('aria-label',t('选择当前列表','Select visible rows'))
+  $('closePlayer').setAttribute('aria-label',t('关闭播放器','Close player'))
+  const opts=[t('最新在前','Newest first'),t('最早在前','Oldest first'),t('最长在前','Longest first'),t('最短在前','Shortest first')]
+  ;[...$('order').options].forEach((o,i)=>o.textContent=opts[i])
+  call('language',{lang:english?'en':'zh'}).catch(e=>note(String(e),true))
+  note(t('私人录音请选非同步文件夹。自在豆不会上传录音。','FreeBean never uploads audio. Choose a non-synced folder for private recordings.'))
+}
+function setTab(key) {
+  tab=key
+  selected.clear()
+  $('search').value=''
+  table.scrollTop=0
+}
+function controls() {
+  const active=online(), chosen=picked(), clean=tab==='clean'
+  $('bar').hidden=tab==='local'||!active
+  $('selected').textContent=t('已选 '+chosen.length+' 条',chosen.length+' selected')
+  $('copy').hidden=$('move').hidden=clean
+  $('copy').disabled=busy||!folder||!chosen.some(r=>r.stage==='new')||chosen.some(r=>r.stage==='error')
+  $('move').disabled=busy||!folder||!chosen.length||chosen.some(r=>r.stage==='error')
+  $('remove').disabled=busy||!folder||!chosen.length||chosen.some(r=>r.stage!=='imported')
+  $('all').checked=chosen.length>0&&chosen.length===rows.length
+  $('all').indeterminate=chosen.length>0&&chosen.length<rows.length
+  $('all').disabled=busy||!rows.length
+  for(const id of ['refresh','connect','disconnect','search','order','help','choose','start','lang']) $(id).disabled=busy
+  $('reveal').disabled=busy||!folder
+  for(const el of document.querySelectorAll('#files button,#files input')) el.disabled=busy
+  for(const el of nav) el.disabled=busy||(!active&&el.dataset.tab!=='local')
+}
+function showDevice({connected,device:d}) {
+  $('connect').hidden=!!connected
+  $('disconnect').hidden=$('metrics').hidden=!connected
+  $('led').classList.toggle('on',!!connected)
+  $('device').textContent=connected?t('已连接','Connected')+' · '+(d?.firmwareVersion||'D3200'):'D3200 · '+t('未连接','Offline')
+  if(!connected||!d) return
+  const pct=n=>Number.isFinite(n)?n+'%':'—'
+  $('battery').textContent=t('录音豆 ','Mic ')+pct(d.battery)+'　'+t('充电舱 ','Case ')+pct(d.boxBattery)
+  const {totalMemoryKb:size,freeMemoryKb:free}=d
+  $('space').hidden=!(size>0&&free>=0&&free<=size)
+  if(!$('space').hidden) $('space').value=100*(size-free)/size
+  const capacity=n=>n>=1048576?(n/1048576).toFixed(1)+' GB':(n/1024).toFixed(0)+' MB'
+  $('capacity').textContent=$('space').hidden?t('容量未知','Storage unknown'):t('可用 ','Free ')+capacity(free)+' / '+capacity(size)
+}
+function render() {
+  const state=client?.snapshot()||{}
+  showDevice(state)
+  const devices=state.connected?inventory(state.files,library):[]
+  const groups={device:devices,new:devices.filter(r=>r.stage==='new'),clean:devices.filter(r=>r.stage==='imported'),local:library}
+  if(!state.connected&&tab!=='local') setTab('local')
+  for(const b of nav) {
+    const key=b.dataset.tab
+    b.setAttribute('aria-current',tab===key?'page':'false')
+    b.querySelector('span').textContent=key==='local'||state.connected?groups[key].length:''
+  }
+  const query=$('search').value.trim().toLowerCase()
+  rows=groups[tab].filter(r=>[r.id,date(r.id),r.name].join(' ').toLowerCase().includes(query))
+  rows.sort(({newest:(a,b)=>b.id-a.id,oldest:(a,b)=>a.id-b.id,longest:(a,b)=>b.ms-a.ms,shortest:(a,b)=>a.ms-b.ms})[$('order').value])
+  const local=tab==='local'
+  const welcome=local&&!folder
+  $('heading').textContent=welcome?t('欢迎使用自在豆','Welcome to FreeBean'):words[tab]
+  $('summary').textContent=welcome?t('安克录音豆 · 本地文件管理','Local file manager for soundcore Work'):total(rows.length)+'　'+duration(rows.reduce((s,r)=>s+r.ms,0))
+  $('welcome').hidden=!welcome
+  table.hidden=tools.hidden=welcome
+  $('refresh').hidden=welcome
+  document.querySelector('.destination').hidden=welcome
+  const shortPath=folder.length>46?'…/'+folder.split('/').slice(-2).join('/'):folder
+  $('reveal').querySelector('b').textContent=shortPath||t('还没有选择导出位置','No export folder selected')
+  $('reveal').title=folder
+  $('choose').textContent=folder?t('更改位置','Change folder'):t('选择文件夹','Choose folder')
+  $('copyNew').hidden=local||tab==='clean'||!!query
+  $('copyNew').disabled=busy||!groups.new.length||!folder
+  $('copyNew').onclick=()=>run(()=>copy(groups.new))
+  $('empty').hidden=!!rows.length
+  $('empty').textContent=groups[tab].length?t('没有匹配的录音。','No matching recordings.'):({
+    local:t('这个文件夹里还没有自在豆录音。请连接录音豆，再导出一条。','No FreeBean exports here yet. Connect your recorder to get started.'),
+    device:t('没有已完成的录音。','No finished recordings.'),new:t('没有待导出的录音。','No new recordings.'),
+    clean:t('未找到匹配的本机副本。','No matching local copies.')
+  })[tab]
+  $('all').hidden=local
+  $('files').replaceChildren()
+  for(const row of rows) {
+    const tr=$('files').insertRow()
+    const check=tr.insertCell()
+    if(!local) {
+      const box=document.createElement('input')
+      box.type='checkbox'
+      box.checked=selected.has(row.id)
+      box.setAttribute('aria-label',t('选择 ','Select ')+date(row.id))
+      box.onchange=()=>{box.checked?selected.add(row.id):selected.delete(row.id);controls()}
+      check.append(box)
+    }
+    const listen=tr.insertCell()
+    if(row.stage!=='error') {
+      const button=document.createElement('button')
+      button.title=t('试听 ','Listen ')+date(row.id)
+      button.setAttribute('aria-label',button.title)
+      button.innerHTML='<i>'+icon('play')+'</i>'
+      button.onclick=()=>run(()=>play(row))
+      listen.append(button)
+    }
+    const info=tr.insertCell()
+    const title=document.createElement('strong')
+    title.textContent=date(row.id)
+    const detail=document.createElement('div')
+    detail.className='sub'
+    detail.textContent='D3200 · '+row.id
+    info.append(title,detail)
+    tr.insertCell().textContent=row.ms?duration(row.ms):'—'
+    tr.insertCell().textContent=row.marks?.length??'—'
+    const tag=document.createElement('span')
+    tag.className='tag '+row.stage
+    tag.textContent=words[row.stage]
+    if(row.stage==='error') tag.title=t('请核实本机音频和标记文件','Check local audio and sidecars')
+    tr.insertCell().append(tag)
+  }
+  controls()
+}
+async function load(op='list') {
+  try {
+    const result=await call(op)
+    folder=result.folder
+    library=result.records
+  } catch(e) {
+    folder=''
+    library=[]
+    throw e
+  }
+}
+function reset() {
+  const old=client
+  client=null
+  proofs.clear()
+  old?.disconnect()
+  setTab('local')
+}
+async function run(fn) {
+  if(busy) return
+  busy=true
+  done=0
+  controls()
+  $('copyNew').disabled=true
+  try { await fn() }
+  catch(e) {
+    if(client) reset()
+    const message=e?.message||String(e)
+    note((done?t('已回读确认删除 '+done+' 条。',done+' removed and confirmed. '):'')+message,true)
+    try { await load() } catch {}
+  } finally {
+    busy=false
+    $('abort').hidden=$('progress').hidden=true
+    render()
+  }
+}
+function guard() {
+  if(!online()) throw new Error(t('连接已断开，请重新连接。','Disconnected. Reconnect to continue.'))
+  if(client.snapshot().recordStatus) throw new Error(t('请在设备上结束录音。','Stop the recording first.'))
+}
+async function connect() {
+  reset()
+  note(t('请允许蓝牙访问，唤醒录音豆并选择设备。','Allow Bluetooth access, wake the recorder and select it.'))
+  const current=client=new D3200BrowserClient()
+  current.subscribe(s=>{
+    if(client!==current) return
+    if(!s.connected&&!s.connecting&&s.deviceName) {
+      proofs.clear()
+      if($('modal').open) $('modal').close('cancel')
+      if(!busy) {note(t('已断开，仍可回听本机文件。','Disconnected. Local files are still available.'));render()}
+    }
+    if(s.connected && s.export?.status==='downloading') {
+      note(transfer+'　'+s.export.progress+'%')
+      $('progress').value=s.export.progress
+    } else if(s.connected) showDevice(s)
+  })
+  await current.connect()
+  await load()
+  guard()
+  setTab('device')
+  note(folder?t('先试听或导出一条短录音，核对设备时间。','Try a short recording first and check its timestamp.'):t('请选择保存录音的文件夹。','Choose a folder for exports.'))
+}
+async function read(row,label) {
+  guard()
+  transfer=label+'　'+date(row.id)
+  note(transfer)
+  $('progress').value=0
+  $('abort').hidden=$('progress').hidden=false
+  try {
+    const data=await client.exportRecording(row.id)
+    guard()
+    if(data.durationMs!==row.ms||data.fileId!==row.id) throw new Error(t('录音时长或编号不符。','Duration or recording ID mismatch.'))
+    const digest=await crypto.subtle.digest('SHA-256',await data.ogg.arrayBuffer())
+    guard()
+    proofs.set(row.id,{id:row.id,ms:data.durationMs,marks:data.marks,
+      sha:Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')})
+    return data
+  } finally { $('abort').hidden=$('progress').hidden=true }
+}
+function encode(blob) {
+  return new Promise((resolve,reject)=>{
+    const reader=new FileReader()
+    reader.onload=()=>resolve(reader.result.split(',')[1])
+    reader.onerror=()=>reject(reader.error)
+    reader.readAsDataURL(blob)
+  })
+}
+async function copy(list) {
+  const fresh=list.filter(r=>r.stage==='new')
+  for(const [i,r] of fresh.entries()) {
+    const {ogg,marks}=await read(r,t('正在导出 ','Exporting ')+(i+1)+' / '+fresh.length)
+    note(t('正在本机解码，检查录音完整性…','Verifying the recording locally…'))
+    const saved=await call('save',{id:r.id,ms:r.ms,marks,base64:await encode(ogg)})
+    guard()
+    assertMatch(r,saved,proofs.get(r.id))
+  }
+  await load()
+  selected.clear()
+  note(t('已导出 '+fresh.length+' 条新录音，设备原件保留。',fresh.length+' exported. Originals remain on your recorder.'))
+}
+function promptUser(title,reason,list=[]) {
+  const modal=$('modal')
+  $('prompt').textContent=title
+  $('reason').textContent=reason
+  $('checklist').replaceChildren()
+  for(const row of list) {
+    const item=document.createElement('div')
+    item.textContent=date(row.id)+'　'+duration(row.ms,true)
+    $('checklist').append(item)
+  }
+  $('confirm').hidden=!list.length
+  $('confirm').textContent=t('核对副本','Verify copies')
+  $('cancel').textContent=list.length?t('取消','Cancel'):t('知道了','Close')
+  $('cancel').onclick=()=>modal.close('cancel')
+  $('confirm').onclick=()=>modal.close('confirmed')
+  modal.returnValue=''
+  return new Promise(resolve=>{
+    modal.onclose=()=>resolve(modal.returnValue==='confirmed')
+    modal.showModal()
+  })
+}
+async function remove(list) {
+  guard()
+  const yes=await promptUser(t('先核对这批副本','Check these copies'),
+    t('将比对每条录音的内容、时长和标记。可能需要再次通过蓝牙读取。核验后还会请你确认，才会删除设备原件。','FreeBean checks audio, duration and marks, reading again over Bluetooth if needed. You will be asked again before any originals are deleted.'),list)
+  if(!yes) return note(t('已取消，原件保留。','Cancelled. Originals kept.'))
+  guard()
+  await cleanup(list,{
+    client,guard,
+    read:async row=>{
+      if(!proofs.has(row.id)) await read(row,t('核对设备录音','Checking recording'))
+      return proofs.get(row.id)
+    },
+    verify:r=>call('verify',{id:r.id}),
+    confirm:ids=>call('confirmDelete',{ids}),
+    cancel:()=>call('cancelDelete'),
+    progress:(step,n)=>{
+      if(step==='done') {done=n;return}
+      const msg=step==='verify'?t('正在核验','Checking'):t('正在删除并回读','Removing and checking')
+      note(msg+'　'+(n+1)+' / '+list.length)
+    }
+  })
+  if(!done) return note(t('副本已核验，设备原件保留。','Copies verified. Originals kept.'))
+  for(const row of list) proofs.delete(row.id)
+  selected.clear()
+  await load()
+  note(t('已从设备删除并回读确认 '+done+' 条，本机副本保留。',done+' removed and confirmed. Local copies kept.'))
+}
+async function move(list) {
+  await copy(list)
+  guard()
+  const current=inventory(client.snapshot().files,library)
+  const moved=list.map(r=>current.find(c=>c.id===r.id&&c.ms===r.ms))
+  if(moved.some(r=>r?.stage!=='imported')) throw new Error(t('本机副本未就绪。','Local copies not ready.'))
+  render()
+  await remove(moved)
+}
+function closePlayer(){
+  audio.pause()
+  audio.removeAttribute('src')
+  audio.load()
+  if(soundURL) URL.revokeObjectURL(soundURL)
+  soundURL=null
+  $('player').hidden=true
+}
+async function play(row) {
+  closePlayer()
+  const local=row.stage==='imported'
+  let file,marks
+  if(local){
+    note(t('正在读取本机录音…','Reading local audio…'))
+    const data=atob(await call('audio',{id:row.id}))
+    const bytes=new Uint8Array(data.length)
+    for(let i=0;i<bytes.length;i++) bytes[i]=data.charCodeAt(i)
+    file=new Blob([bytes],{type:'audio/ogg; codecs=opus'})
+    marks=row.marks
+  }else{
+    const result=await read(row,t('读取试听音频','Loading preview'))
+    file=result.ogg
+    marks=result.marks
+  }
+  soundURL=URL.createObjectURL(file)
+  audio.src=soundURL
+  $('player').hidden=false
+  $('now').textContent=(local?t('本机试听','Local'):t('设备试听','Recorder'))+'　'+date(row.id)
+  $('marks').replaceChildren()
+  for(const ms of marks) {
+    const b=document.createElement('button')
+    b.textContent=t('标记 ','Mark ')+duration(ms,true)
+    b.onclick=()=>{audio.currentTime=ms/1000;audio.play().catch(()=>note(t('请点击播放键继续。','Press Play to continue.')))}
+    $('marks').append(b)
+  }
+  try {await audio.play();note(local?t('正在使用本机副本。','Playing the local copy.'):t('试听不会自动保存。','Preview only. No copy saved.'))}
+  catch(e) {note(t('此系统暂时无法试听，请导出后用支持 Opus 的播放器打开。','Preview unavailable. Export and use an Opus player.'),true)}
+}
+$('closePlayer').onclick=closePlayer
+$('connect').onclick=()=>run(connect)
+$('disconnect').onclick=$('abort').onclick=()=>{reset();render();note(t('已断开。','Disconnected.'))}
+$('refresh').onclick=()=>run(async()=>{
+  selected.clear()
+  if(online()) await client.refresh()
+  await load()
+  note(t('列表已刷新。','List refreshed.'))
+})
+$('copy').onclick=()=>run(()=>copy(picked()))
+$('move').onclick=()=>run(()=>move(picked()))
+$('remove').onclick=()=>run(()=>remove(picked()))
+$('all').onchange=()=>{
+  selected.clear()
+  if($('all').checked) for(const r of rows) selected.add(r.id)
+  render()
+}
+for(const b of nav) b.onclick=()=>{setTab(b.dataset.tab);render()}
+for(const id of ['order','search']) $(id).oninput=()=>{selected.clear();render()}
+$('reveal').onclick=()=>run(()=>call('reveal'))
+$('choose').onclick=$('start').onclick=()=>run(async()=>{
+  closePlayer()
+  selected.clear()
+  await load('choose')
+  if(folder) note(t('将保存 Ogg 原音、JSON 和 CSV 标记。','Exports include Ogg audio, JSON and CSV marks.'))
+})
+$('lang').onclick=()=>{closePlayer();translate(document.documentElement.lang!=='en');render()}
+$('help').onclick=()=>promptUser(t('自在豆 · 使用说明','FreeBean guide'),t(
+  '1. 结束录音，断开飞书和其他客户端。唤醒录音豆，点击连接。\n\n2. 选择导出目录，先复制一条短录音。标记可以点击跳转。设备上的长录音需要先读完才能试听。\n\n3. 移动会先导出，再核验并请你确认是否删除原件。只允许清理与本机副本一致的设备录音。\n\n4. 本地时间来自设备，换时区可能导致显示变化。自在豆不上传数据，请注意所选文件夹的云同步设置。\n\n非官方应用。感谢 Recording Bean Web、Soundcore 和 BeanPod 开源社区。',
+  '1. Stop recording, disconnect Feishu or other clients, then wake and connect your recorder.\n\n2. Select a folder and export a short test recording. Preview loads the entire file first. Click marks to seek.\n\n3. Move exports, verifies and asks you to confirm removal. Only matching local copies qualify.\n\n4. Dates use local time. FreeBean never uploads audio. Check cloud sync settings for your folder.\n\nUnofficial app. Thanks to Recording Bean Web, Soundcore and BeanPod.'))
+window.addEventListener('pagehide',()=>{closePlayer();reset()})
+translate(!(window.initialLocale||navigator.language).toLowerCase().startsWith('zh'))
+run(load)

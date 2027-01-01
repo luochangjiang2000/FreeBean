@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE plist PUBLIC "-//Apple//DTD PLIST 1.0//EN" "http://www.apple.com/DTDs/PropertyList-1.0.dtd">
+<plist version="1.0"><dict>
+  <key>CFBundleName</key><string>FreeBean</string>
+  <key>CFBundleDisplayName</key><string>自在豆 FreeBean</string>
+  <key>CFBundleIdentifier</key><string>cc.tokenmind.freebean</string>
+  <key>CFBundleDevelopmentRegion</key><string>en</string>
+  <key>CFBundleLocalizations</key><array><string>en</string><string>zh-Hans</string></array>
+  <key>CFBundleExecutable</key><string>FreeBean</string>
+  <key>CFBundleIconFile</key><string>FreeBean.icns</string>
+  <key>CFBundlePackageType</key><string>APPL</string>
+  <key>CFBundleShortVersionString</key><string>0.1.0</string>
+  <key>CFBundleVersion</key><string>1</string>
+  <key>LSMinimumSystemVersion</key><string>14.0</string>
+  <key>LSMultipleInstancesProhibited</key><true/>
+  <key>NSBluetoothAlwaysUsageDescription</key><string>连接你选择的录音豆，列出并导出录音。Connect to your recorder to browse and export audio.</string>
+</dict></plist>

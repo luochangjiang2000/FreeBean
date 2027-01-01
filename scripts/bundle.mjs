@@ -1,0 +1,18 @@
+// A closed set of named ES modules. No npm packages or network fetches at build time.
+import {readFileSync,writeFileSync} from 'node:fs'
+import {Script} from 'node:vm'
+const read = name => readFileSync(new URL('../ui/'+name,import.meta.url),'utf8')
+const modules = ['protocol','bluetoothDiscovery','crypto','oggOpus','d3200BrowserClient','manager','main']
+const parts = modules.map((name,i)=>{
+  const source = read(name+'.js')
+  const requires = source.replace(/^import\s*\{([^}]+)\}\s*from ['"]\.\/(\w+)\.js['"];?/gm,(_,names,dep)=>{
+    if(!modules.slice(0,i).includes(dep)) throw Error('Unknown module: '+dep)
+    return 'const {'+names.replaceAll(' as ',':')+'} = modules.'+dep+';'
+  })
+  const exports = [...source.matchAll(/^export (?:async )?(?:const|function|class) (\w+)/gm)].map(m=>m[1])
+  return 'modules.'+name+' = (()=>{\n'+requires.replace(/^export /gm,'')+'\nreturn {'+exports.join(',')+'}\n})();'
+})
+const code='"use strict";\nconst modules = {};\n'+parts.join('\n')
+new Script(code)
+if(/<\/script/i.test(code)) throw Error('Unsafe inline markup')
+writeFileSync(process.argv[2],read('index.html').replace('/*STYLE*/',()=>read('style.css')).replace('/*JS*/',()=>code))
