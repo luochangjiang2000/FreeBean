@@ -1,18 +1,22 @@
-# FreeBean 自在豆
+<p align="center"><img src="ui/FreeBean.svg" width="108" height="108" alt="FreeBean app icon"></p>
+<h1 align="center">FreeBean 自在豆</h1>
+<p align="center"><strong>Your recordings, back in your hands.</strong></p>
 
-**Your recordings, back in your hands.**
-
-Browse your Anker soundcore Work / Feishu AI recorder (D3200) over Bluetooth on a Mac. Export audio and double-tap marks into a folder you choose. Bring your own editor, transcription service or archive.
+FreeBean is a local recording manager for the Anker soundcore Work / Feishu AI recorder (D3200) on macOS. Connect over Bluetooth, preview clips, then export the ones you want with their double-tap marks. No account or audio uploads.
 
 [简体中文](README.md) · [Troubleshooting](docs/guide.md) · [Contributing](CONTRIBUTING.md) · [Privacy](SECURITY.md) · [Credits](THIRD_PARTY_NOTICES.md)
 
-**[Get the v0.1.0 source](https://github.com/luochangjiang2000/FreeBean/releases/tag/v0.1.0)** · [Build on Mac](#build-locally) · [Discussions](https://github.com/luochangjiang2000/FreeBean/discussions)
+**[Get the v0.1.1 source](https://github.com/luochangjiang2000/FreeBean/releases/tag/v0.1.1)** · [Build on Mac](#build-locally) · [Discussions](https://github.com/luochangjiang2000/FreeBean/discussions)
 
-This is a source release for Apple Silicon Macs. There is no notarized DMG yet.
+Build from source on an Apple Silicon Mac. There is no notarized DMG yet.
 
-![FreeBean showing a synthetic local library](docs/preview-en.png)
+![FreeBean recorder view with two new recordings selected for export](docs/device-en.png)
 
-*Illustrative data only.*
+*Selected rows are tinted indigo. The action bar shows their count and combined length. All screenshots use synthetic data.*
+
+## A new look in v0.1.1
+
+A silver bean frames a waveform. The orange dot echoes the recorder light. The Dock and sidebar use [one vector design](ui/FreeBean.svg). Indigo highlights primary actions while red stays reserved for destructive actions and warnings.
 
 ## Why we built it
 
@@ -27,6 +31,14 @@ Developers who shared their code and device observations made this possible. We 
 3. Select the test clip and click **Export selected**. On first export, use Music / FreeBean Recordings or choose another folder. You can remember it for future launches. Check the files, disconnect, and play it from **Local recordings**.
 
 FreeBean needs no account. It does not upload audio, transcribe, or modify firmware. A cloud-synced destination can still sync files. Only use recordings you are authorized to manage.
+
+## Back on your Mac
+
+Disconnect the recorder and play your exports from **Local recordings**. To bring interviews into your editor or transcription tool, select the clips and click **Show in Finder**.
+
+![Local recordings with playback and Show in Finder available offline](docs/preview-en.png)
+
+## Files and removal
 
 Click a row to toggle selection or Shift-click to select a range. Playback is independent. Filtering clears hidden selections. Select recordings, then choose **Load & play**, **Export selected** or **Delete from device**. Use Next and Previous to step through a selection. Load & play transfers the whole file into memory. Play local uses your Mac copy. Cancel transfer stops the batch and keeps the connection and selection. Direct deletion needs no folder and makes no backup. Removing recordings without a verified copy requires an extra risk acknowledgement and native confirmation.
 

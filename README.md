@@ -1,18 +1,22 @@
-# 自在豆 FreeBean
+<p align="center"><img src="ui/FreeBean.svg" width="108" height="108" alt="自在豆 FreeBean 图标"></p>
+<h1 align="center">自在豆 FreeBean</h1>
+<p align="center"><strong>让你的录音，回到你手里。</strong></p>
 
-**让你的录音，回到你手里。**
-
-在 Mac 上通过蓝牙浏览安克 AI 录音豆（飞书版 / soundcore Work D3200），把音频和双击标记一起存进你选的文件夹。可以拿去剪辑、转写、归档，也可以只留着听。
+自在豆是一款 Mac 上的安克 AI 录音豆管理器，适用于飞书版录音豆（soundcore Work D3200）。通过蓝牙连接，先浏览、试听，再把选中的录音和双击标记一起导出到自己的文件夹。无需账号，不上传录音。
 
 [English](README.en.md) · [使用与排障](docs/guide.md) · [参与项目](CONTRIBUTING.md) · [安全与隐私](SECURITY.md) · [许可与致谢](THIRD_PARTY_NOTICES.md)
 
-**[下载 v0.1.0 源码](https://github.com/luochangjiang2000/FreeBean/releases/tag/v0.1.0)** · [在 Mac 上构建](#本地构建) · [交流使用经验](https://github.com/luochangjiang2000/FreeBean/discussions)
+**[下载 v0.1.1 源码](https://github.com/luochangjiang2000/FreeBean/releases/tag/v0.1.1)** · [在 Mac 上构建](#本地构建) · [交流使用经验](https://github.com/luochangjiang2000/FreeBean/discussions)
 
-首版面向 Apple Silicon Mac，以源码形式发布。暂无 Apple 公证的 DMG。
+适用于 Apple Silicon Mac，需要从源码构建。暂无经过 Apple 公证的 DMG。
 
-![自在豆的本机录音窗口，使用模拟文件清单](docs/preview-zh-CN.png)
+![自在豆设备录音列表，选中两条未导出的录音](docs/device-zh-CN.png)
 
-*图中为模拟录音列表。*
+*设备列表演示。淡靛蓝底色表示已选中，底栏显示所选录音的数量和总时长。本文截图均使用模拟数据。*
+
+## v0.1.1 的新外观
+
+银白色的豆子里有一道声波，旁边一颗橙点呼应录音指示灯。程序坞与窗口左上角共用[同一份矢量图标](ui/FreeBean.svg)。浅色界面用靛蓝标出主要操作，删除仍用红色，避免与导出混淆。
 
 ## 为什么做自在豆
 
@@ -31,6 +35,12 @@
 3. 勾选测试录音，点「导出所选」。第一次可直接保存到「音乐 / 自在豆录音」，也可以选其他文件夹。勾选记住位置后，下次直接导出。断开设备，再从「本机录音」回听。
 
 自在豆无须注册，不上传录音，不做转写，不改固件。若选择了 iCloud、网盘等同步目录，文件仍会按该目录的设置同步。请只管理你有权访问的录音。
+
+## 回到电脑以后
+
+断开蓝牙后，已导出的录音仍然能听。想把几段访谈交给剪辑或转写工具？在「本机录音」里选中它们，点「在访达中显示」，就能找到对应的音频文件。
+
+![自在豆的本机录音列表，断开录音豆后仍可播放、定位文件](docs/preview-zh-CN.png)
 
 ## 文件与删除
 

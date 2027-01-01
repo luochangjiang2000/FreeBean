@@ -144,3 +144,6 @@ dialog p{white-space:pre-line;line-height:1.7}
 @media(max-height:660px){.recorder{width:108px;margin:5px auto}aside{padding-top:12px}nav{margin:8px 0}nav button{padding:5px 10px}header{padding:14px 0}.destination{margin-bottom:0}#intro{padding-bottom:0}.first aside{padding:12px 24px}#hero .recorder{width:164px;margin-bottom:8px}.bar,footer{padding:8px 0}}
 @media(max-width:940px){body{grid-template-columns:195px minmax(0,1fr)}.bar button,#bar button{font-size:12px;padding:5px 7px}#marksLabel{width:50px}#state{width:82px}#duration{width:72px}.listen{width:105px}main{padding:0 16px}#selection{flex-basis:100%}}
 @media(prefers-contrast:more){:root{--dim:#343437;--line:#b5b5bc;--selected:#d9d9ff}input[type=checkbox]{outline:1px solid #75757b}}
+/* Keep the English status label and its dot together at the minimum window width. */
+html[lang=en] #state{width:110px}
+html[lang=en] .tag{white-space:nowrap}
