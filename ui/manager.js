@@ -42,10 +42,13 @@ export async function cleanup(rows, {client,verify,read,guard,confirm,cancel,pro
     if (await confirm(rows.map(r=>r.id),unverified)!==true) return 0
     for (const [i,r] of rows.entries()) {
       guard()
-      if(r.stage==='imported') assertMatch(r,await verify(r),proofs[i])
-      guard()
       progress('delete',i)
-      await client.deleteRecording(r.id,r.ms)
+      await client.deleteRecording(r.id,r.ms,async()=>{
+        guard()
+        if(r.stage==='imported') assertMatch(r,await verify(r),proofs[i])
+        guard()
+        return true
+      })
       progress('done',++count)
     }
     return count

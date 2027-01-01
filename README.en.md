@@ -4,11 +4,15 @@
 
 Browse your Anker soundcore Work / Feishu AI recorder (D3200) over Bluetooth on a Mac. Export audio and double-tap marks into a folder you choose. Bring your own editor, transcription service or archive.
 
-[简体中文](README.md) · [Troubleshooting](docs/guide.md) · [Contributing](CONTRIBUTING.md) · [Credits](THIRD_PARTY_NOTICES.md)
+[简体中文](README.md) · [Troubleshooting](docs/guide.md) · [Contributing](CONTRIBUTING.md) · [Privacy](SECURITY.md) · [Credits](THIRD_PARTY_NOTICES.md)
+
+**[Get the v0.1.0 source](https://github.com/luochangjiang2000/FreeBean/releases/tag/v0.1.0)** · [Build on Mac](#build-locally) · [Discussions](https://github.com/luochangjiang2000/FreeBean/discussions)
+
+This is a source release for Apple Silicon Macs. There is no notarized DMG yet.
 
 ![FreeBean showing a synthetic local library](docs/preview-en.png)
 
-*Sample data. Local alpha 0.1.0-alpha.5. There is no notarized public binary yet.*
+*Illustrative data only.*
 
 ## Why we built it
 
@@ -43,11 +47,15 @@ This installs an ad-hoc signed local build. No Python, Node, FFmpeg or backgroun
 
 ## Compatibility
 
-The standalone alpha.1 connected to Feishu firmware 04.92 and exported a short recording. Alpha.2 connected, listed and previewed a recording. Alpha.4 has passed simulated cancellation and subsequent transfer tests. Device-side stopping and deletion still need live verification. Other firmware, regions and uninitialized devices are unverified.
+The standalone alpha.1 connected to Feishu firmware 04.92 and exported a short recording. Alpha.2 connected, listed and previewed a recording. This source release passed local storage and simulated transfer, cancellation and removal tests. A full hardware retest of this version is still pending. Other firmware, regions and uninitialized devices are unverified.
 
 Bluetooth only, no resume. Preview loads an entire file and depends on WebKit Ogg/Opus support. Use an external Opus player if necessary. Single-file limit: 512 MiB. Large transfers can use considerable memory.
 
 [Share a compatibility report](CONTRIBUTING.md) without private recordings, identifiers or raw logs. Contributions to accessibility, localization and playback are particularly welcome.
+
+## Contact
+
+For a reproducible issue, use [Issues](https://github.com/luochangjiang2000/FreeBean/issues). Share workflows in [Discussions](https://github.com/luochangjiang2000/FreeBean/discussions), or reach **iChangjiang** on WeChat and mention FreeBean. Please [report security concerns privately](SECURITY.md).
 
 ## Credits
 

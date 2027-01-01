@@ -3,7 +3,7 @@ import CryptoKit
 import Darwin
 import Foundation
 
-private enum LibraryError: String, LocalizedError {
+enum LibraryError: String, LocalizedError {
     case folder = "Cannot open the export folder. Choose an accessible folder."
     case conflict = "A different recording or incomplete copy has this ID. Nothing was overwritten."
     case write = "Cannot save the recording. Check available space and folder permissions."
@@ -57,6 +57,7 @@ private struct Recording: Codable {
     func validate() throws {
         guard id > 0, id < Int(UInt32.max), ms > 0, ms <= Int(UInt32.max), ms % 20 == 0,
               bytes > 0, bytes <= 512 * 1024 * 1024, sha.utf8.count == 64,
+              sha.utf8.allSatisfy({ (48...57).contains($0) || (97...102).contains($0) }),
               (-64800...64800).contains(utcOffset),
               marks.allSatisfy({ $0 >= 0 && $0 < ms && $0 % 20 == 0 }),
               zip(marks, marks.dropFirst()).allSatisfy({ $0 < $1 }) else { throw LibraryError.metadata }
@@ -83,14 +84,26 @@ final class BeanLibrary {
     private func withRoot<T>(_ action: (Int32) throws -> T) throws -> T {
         lock.lock()
         defer { lock.unlock() }
+        // Only the native folder chooser creates directories. A missing drive
+        // must never turn into an implicit local export destination.
         guard root.isFileURL else { throw LibraryError.folder }
-        if !fm.fileExists(atPath: root.path) {
-            try fm.createDirectory(at: root, withIntermediateDirectories: true)
-        }
-        let fd = open(root.path, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
+        // Foundation spells /private/var and /private/tmp as /var and /tmp.
+        // Permit these fixed macOS aliases without following arbitrary links.
+        let path = ["/var/", "/tmp/"].contains(where: root.path.hasPrefix)
+            ? "/private" + root.path : root.path
+        let flags = O_RDONLY | O_DIRECTORY | O_NOFOLLOW_ANY
+        let fd = open(path, flags)
         guard fd >= 0 else { throw LibraryError.folder }
         defer { close(fd) }
-        return try action(fd)
+        let result = try action(fd)
+        let current = open(path, flags)
+        guard current >= 0 else { throw LibraryError.folder }
+        defer { close(current) }
+        var before = stat(), after = stat()
+        guard fstat(fd, &before) == 0, fstat(current, &after) == 0,
+              before.st_dev == after.st_dev, before.st_ino == after.st_ino
+        else { throw LibraryError.folder }
+        return result
     }
 
     func list() throws -> [[String: Any]] {
@@ -187,6 +200,7 @@ final class BeanLibrary {
         let dir = openat(fd, folderName, O_RDONLY | O_DIRECTORY | O_NOFOLLOW)
         guard dir >= 0 else { throw LibraryError.missing }
         defer { close(dir) }
+        var opened: [(String, stat)] = []
         func file(_ name: String, maxLength: Int, expected: Int? = nil, headerOnly: Bool = false) throws -> Data {
             let input = openat(dir, name, O_RDONLY | O_NOFOLLOW | O_NONBLOCK)
             guard input >= 0 else { throw LibraryError.missing }
@@ -196,6 +210,7 @@ final class BeanLibrary {
             guard fstat(input, &info) == 0, info.st_mode & S_IFMT == S_IFREG,
                   info.st_size > 0, info.st_size <= maxLength,
                   expected == nil || Int(info.st_size) == expected else { throw LibraryError.missing }
+            opened.append((name, info))
             let n = headerOnly ? 4 : Int(info.st_size)
             guard let data = try handle.read(upToCount: n), data.count == n else { throw LibraryError.missing }
             return data
@@ -215,6 +230,21 @@ final class BeanLibrary {
             guard Self.digest(data) == record.sha else { throw LibraryError.missing }
             if verify { try OpusCheck.validate(data, ms: record.ms) }
             capture?(data)
+        }
+        // Decoding may take seconds. Recheck directory and file identities
+        // before reporting a verified copy to the device cleanup workflow.
+        var original = stat(), current = stat()
+        guard fstat(dir, &original) == 0,
+              fstatat(fd, folderName, &current, AT_SYMLINK_NOFOLLOW) == 0,
+              original.st_dev == current.st_dev, original.st_ino == current.st_ino
+        else { throw LibraryError.missing }
+        for (name, prior) in opened {
+            guard fstatat(dir, name, &current, AT_SYMLINK_NOFOLLOW) == 0,
+                  prior.st_dev == current.st_dev, prior.st_ino == current.st_ino,
+                  prior.st_size == current.st_size,
+                  prior.st_mtimespec.tv_sec == current.st_mtimespec.tv_sec,
+                  prior.st_mtimespec.tv_nsec == current.st_mtimespec.tv_nsec
+            else { throw LibraryError.missing }
         }
         return record
     }

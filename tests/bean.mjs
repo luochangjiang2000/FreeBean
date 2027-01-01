@@ -184,6 +184,7 @@ function infoPacket(serial, state) {
     1,...Buffer.from('1.2.2'),9,...new Uint8Array(11),state,...new Uint8Array(14)]
 }
 const details=parseDeviceInfo(Uint8Array.from(infoPacket('1234567890123456',2)))
+assert.equal('boxMac' in details,false)
 assert.equal(details.battery,70)
 assert.equal(details.boxBattery,100)
 assert.equal(details.boxCharging,true)
@@ -242,7 +243,11 @@ await assert.rejects(client.deleteRecording(id,60),/发生变化/)
 assert.deepEqual(deleted,[])
 list[0][1]=60
 await client.refresh()
-const pending=client.deleteRecording(id+10,60)
+await assert.rejects(client.deleteRecording(id,60),/最终核验/)
+await assert.rejects(client.deleteRecording(id,60,()=>false),/最终核验/)
+await assert.rejects(client.deleteRecording(id,60,async()=>{throw Error('folder removed')}),/folder removed/)
+assert.deepEqual(deleted,[])
+const pending=client.deleteRecording(id+10,60,()=>true)
 await assert.rejects(client.deleteRecording(id+9,60),/正在操作/)
 await assert.rejects(client.refresh(),/正在操作/)
 s=await pending
@@ -255,7 +260,7 @@ for (mode of ['stale','refuse','drop','disconnect']) {
   list=[[id,60],[id+1,60]]
   await client.connect()
   const count=deleted.length
-  await assert.rejects(client.deleteRecording(id,60),/待核实/)
+  await assert.rejects(client.deleteRecording(id,60,()=>true),/待核实/)
   await assert.rejects(client.deleteRecording(id,60))
   assert.equal(deleted.length,count+1)
   client.disconnect()
@@ -263,6 +268,6 @@ for (mode of ['stale','refuse','drop','disconnect']) {
 mode=''
 list=[[id,60]]
 await client.connect()
-assert.deepEqual((await client.deleteRecording(id,60)).files,[])
+assert.deepEqual((await client.deleteRecording(id,60,()=>true)).files,[])
 client.disconnect()
 console.log('D3200 模拟删除、状态校验、分页、回读、并发与异常停止通过')

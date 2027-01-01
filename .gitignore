@@ -20,3 +20,11 @@
 .env*
 .swiftpm/
 .build/
+# FreeBean exports and unfinished exports include private JSON and CSV sidecars.
+FreeBean-[0-9]*/
+.freebean-*/
+*.pfx
+*.key
+*.cer
+*.dSYM/
+*.xcarchive/

@@ -15,6 +15,14 @@ struct HostError: LocalizedError {
     var errorDescription: String? { message }
 }
 
+// Keep system paths and arbitrary metadata out of UI errors and shared screenshots.
+private func fileError(_ error: Error) -> String {
+    if error is LibraryError || error is HostError { return error.localizedDescription }
+    if error is DecodingError { return LibraryError.metadata.localizedDescription }
+    return tr("无法处理本机文件，请检查目录、权限和剩余空间。",
+              "Cannot access the file. Check the folder, permissions and free space.")
+}
+
 func trusted(_ message: WKScriptMessage, view: WKWebView?, home: URL?) -> Bool {
     guard let home, let view else { return false }
     return home.isFileURL && message.frameInfo.isMainFrame && message.webView === view
@@ -82,7 +90,7 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
                         reply(true, nil)
                     }
                 } catch {
-                    let detail = error.localizedDescription
+                    let detail = fileError(error)
                     DispatchQueue.main.async { reply(nil, detail) }
                 }
             }
@@ -125,7 +133,8 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
                         // Only the suggested subfolder may be created here. Never recreate a missing mount.
                         guard music.resolvingSymlinksInPath().standardizedFileURL.path == music.standardizedFileURL.path
                         else { throw HostError("请手动选择文件夹。", "Please pick a folder manually.") }
-                        try fm.createDirectory(at: candidate, withIntermediateDirectories: false)
+                        try fm.createDirectory(at: candidate, withIntermediateDirectories: false,
+                                               attributes: [.posixPermissions: 0o700])
                     }
                     guard fm.isWritableFile(atPath: candidate.path) else {
                         throw HostError("该位置无法写入，请换一个文件夹。", "Choose a writable folder.")
@@ -145,7 +154,7 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
                         reply(result, nil)
                     }
                 } catch {
-                    let detail = error.localizedDescription
+                    let detail = fileError(error)
                     DispatchQueue.main.async { [self] in
                         choosing = false
                         reply(nil, detail)
@@ -202,7 +211,7 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
                 }
             } catch {
                 files.clear()
-                let detail = error.localizedDescription
+                let detail = fileError(error)
                 DispatchQueue.main.async {
                     if op == "list" {
                         reply(["folder": "", "records": [], "unavailable": true] as [String: Any], nil)

@@ -12,7 +12,7 @@ const removed=[]
 let prompts=0, clears=0
 const copy=r=>r.id===first.id ? first:second
 const test={
-  client:{async deleteRecording(id,ms){removed.push([id,ms])}},
+  client:{async deleteRecording(id,ms,check){assert.equal(await check(),true);removed.push([id,ms])}},
   guard(){},progress(){},verify:copy,read:copy,
   confirm(ids){prompts++;assert.deepEqual(ids,[a.fileId,b.fileId]);return true},
   cancel(){clears++}
@@ -43,7 +43,7 @@ const directCalls=[]
 const direct={
   ...test,allowUnverified:true,
   read(){throw Error('do not download')},verify(){throw Error('do not read a folder')},
-  client:{async deleteRecording(id){directCalls.push(id)}},
+  client:{async deleteRecording(id,ms,check){assert.equal(await check(),true);directCalls.push(id)}},
   confirm(ids,unverified){assert.deepEqual(ids,[a.fileId,b.fileId]);assert.deepEqual(ids,unverified);return true}
 }
 await assert.rejects(cleanup(unclassified,test))

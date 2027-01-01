@@ -67,6 +67,7 @@ final class FreeBean: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
         config.mediaTypesRequiringUserActionForPlayback = []
+        config.allowsAirPlayForMediaPlayback = false
         config.preferences.javaScriptCanOpenWindowsAutomatically = false
         let controller = config.userContentController
         controller.addUserScript(WKUserScript(source: "window.initialLocale = '" + tr("zh", "en") + "';\n" + script, injectionTime: .atDocumentStart, forMainFrameOnly: true))

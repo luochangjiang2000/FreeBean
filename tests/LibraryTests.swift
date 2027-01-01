@@ -27,7 +27,7 @@ struct LibraryTests {
 
     static func main() throws {
         let fm = FileManager.default
-        let root = fm.temporaryDirectory.appendingPathComponent(UUID().uuidString)
+        let root = fm.temporaryDirectory.resolvingSymlinksInPath().appendingPathComponent(UUID().uuidString)
         try fm.createDirectory(at: root, withIntermediateDirectories: false)
         defer { try? fm.removeItem(at: root) }
         let lib = BeanLibrary(root: root)
@@ -36,6 +36,11 @@ struct LibraryTests {
         func save(_ data: Data, _ ms: Int = 1020, _ points: [Int] = [100, 900]) throws -> [String: Any] {
             try lib.save(id: id, ms: ms, marks: points, data: data)
         }
+        let unavailable = root.appendingPathComponent("unmounted/exports")
+        let missing = BeanLibrary(root: unavailable)
+        reject { _ = try missing.list() }
+        reject { _ = try missing.save(id: id, ms: 1020, marks: marks, data: sample) }
+        precondition(!fm.fileExists(atPath: unavailable.deletingLastPathComponent().path))
         reject { _ = try save(sample, 1040) }
         reject { _ = try save(sample, 1020, [1020]) }
         reject { _ = try save(sample, 1020, [100, 80]) }
@@ -59,6 +64,19 @@ struct LibraryTests {
         let csv = file.deletingPathExtension().appendingPathExtension("csv")
         let csvText = try String(contentsOf: csv, encoding: .utf8)
         precondition(csvText == "mark,offset_ms\r\n1,100\r\n2,900\r\n")
+        let sidecar = file.deletingPathExtension().appendingPathExtension("json")
+        let validJSON = try Data(contentsOf: sidecar)
+        var corrupt = try JSONSerialization.jsonObject(with: validJSON) as! [String: Any]
+        corrupt["sha"] = String(repeating: "X", count: 64)
+        try JSONSerialization.data(withJSONObject: corrupt).write(to: sidecar)
+        reject { _ = try lib.verify(id: id) }
+        let broken = try lib.list()
+        precondition(broken.first?["stage"] as? String == "error")
+        try validJSON.write(to: sidecar)
+        let alias = root.appendingPathComponent("alias")
+        try fm.createSymbolicLink(at: alias, withDestinationURL: root)
+        let nested = BeanLibrary(root: alias.appendingPathComponent(file.deletingLastPathComponent().lastPathComponent))
+        reject { _ = try nested.list() }
         try changed.write(to: file)
         reject { _ = try lib.verify(id: id) }
         try sample.write(to: file)

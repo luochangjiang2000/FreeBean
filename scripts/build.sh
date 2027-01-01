@@ -20,9 +20,11 @@ iconutil -c icns "$tmp/FreeBean.iconset" -o "$r/FreeBean.icns"
 codesign --force --sign - "$app"
 codesign --verify --strict "$app"
 dest="$out/FreeBean.app"
+if [[ -L "$dest" ]]; then echo "Refusing to replace a symbolic link" >&2; exit 1; fi
 if [[ -e "$dest" ]]; then
   [[ "$(plutil -extract CFBundleIdentifier raw "$dest/Contents/Info.plist")" == cc.tokenmind.freebean ]]
   mv "$dest" "$tmp/previous.app"
 fi
 mv "$app" "$dest"
+codesign --verify --strict "$dest"
 echo "Built $dest"

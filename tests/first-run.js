@@ -19,7 +19,8 @@ window.freebean.call=async(op,args)=>{
   if(op==='list')return current
   if(op==='confirmDelete'){
     confirmations++
-    expect(args.unverified.join(',')===args.ids.join(',')&&args.ids.length===2,'unverified IDs')
+    if(confirmations===1) expect(args.unverified.join(',')===args.ids.join(',')&&args.ids.length===2,'unverified IDs')
+    else expect(!args.unverified.length&&args.ids.length===1,'backup check')
     return false
   }
   if(op==='cancelDelete')return true
@@ -29,6 +30,7 @@ window.freebean.call=async(op,args)=>{
     if(requests===1)return {cancelled:true}
     return current=dir
   }
+  if(op==='verify')return records.find(r=>r.id===args.id)
   if(op==='save'){
     saves++
     const {id,ms,marks}=args
@@ -157,6 +159,15 @@ expect(el('files').querySelectorAll('input:checked').length===2,'selection lost 
 await click('copy')
 expect(requests===2&&reads===0&&saves===1,'reuse preview and skip duplicate')
 expect(visible('choose')&&visible('state')&&document.querySelectorAll('.tag.imported').length===2,'stored state')
+tap(row(1))
+el('remove').click()
+await click('confirm')
+expect(reads===1&&confirmations===2&&!deletes,'cleanup must re-read even when preview cached')
+const kept=records.pop()
+await click('refresh')
+expect(!checked().length,'stale selection must not silently become unverified')
+records.push(kept)
+await click('refresh')
 tap(row(0))
 expect(!visible('copyNew')&&visible('copy'),'selected and bulk export should not compete')
 tap(row(0))

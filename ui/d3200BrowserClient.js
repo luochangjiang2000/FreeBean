@@ -393,7 +393,7 @@ export class D3200BrowserClient {
   }
 
   // 仅在调用方已核对选项并取得逐批确认后使用。没有批量删除命令、重试或本地删除。
-  deleteRecording(fileId, expectedMs) {
+  deleteRecording(fileId, expectedMs, finalCheck) {
     return this.#exclusive(async () => {
       const command = deleteFile(fileId)
       const server = this.#server
@@ -415,6 +415,10 @@ export class D3200BrowserClient {
       }
       check()
       const before = await this.#refresh({silent: true})
+      check()
+      // The folder can disappear while the device is returning pages.
+      if (typeof finalCheck !== 'function' || await finalCheck() !== true)
+        throw new Error(bleText('最终核验未通过，未删除','Final check failed. Nothing deleted.'))
       check()
       this.#unconfirmed = true
       try {

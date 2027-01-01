@@ -57,7 +57,7 @@ FreeBean-1700000000/
 
 | 环境 / Environment | 已有证据 / Evidence | 尚待验证 / Pending |
 |---|---|---|
-| 飞书 D3200 04.92 | alpha.1 已导出短录音，alpha.2 已连接并读取列表 / Export in alpha.1, listing in alpha.2 | alpha.2 首次导出、清理 / First export and cleanup |
+| 飞书 D3200 04.92 | alpha.1 已导出短录音，alpha.2 已连接、列出和试听 / Export in alpha.1, listing and playback in alpha.2 | v0.1.0 真机回归，尤其停传和删除 / Hardware retest, especially stopping transfers and removing files |
 | 其他版本 / Other firmware | 尚无本项目实测 / No local result | 连接、文件列表、下载、标记 / Discovery, listing, audio, marks |
 | macOS | Apple Silicon 本机启动、双语切换、合成音频校验 / Apple Silicon launch, locale switching, synthetic audio | 其他机器与系统版本 / Other Macs and OS versions |
 

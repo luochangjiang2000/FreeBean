@@ -95,7 +95,6 @@ async function playOrPause(row) {
   }
   await play(row)
 }
-const proofs=new Map()
 const online=()=>!!client?.snapshot().connected
 const picked=()=>rows.filter(r=>selected.has(r.id))
 const dateFormat=new Intl.DateTimeFormat('sv-SE',{dateStyle:'short',timeStyle:'medium'})
@@ -232,11 +231,11 @@ function render() {
     b.querySelector('span').textContent=key==='local'||state.connected?groups[key].length:''
   }
   const query=$('search').value.trim().toLowerCase()
-  const previous=new Map(rows.map(r=>[r.id,r.ms]))
+  const previous=new Map(rows.map(r=>[r.id,r]))
   rows=groups[tab].filter(r=>[r.id,date(r.id),r.name].join(' ').toLowerCase().includes(query))
   rows.sort(({newest:(a,b)=>b.id-a.id,oldest:(a,b)=>a.id-b.id,longest:(a,b)=>b.ms-a.ms,shortest:(a,b)=>a.ms-b.ms})[$('order').value])
   // A hidden or changed recording must never be included in a batch.
-  const retained=new Set(rows.filter(r=>previous.get(r.id)===r.ms).map(r=>r.id))
+  const retained=new Set(rows.filter(r=>previous.get(r.id)?.ms===r.ms && previous.get(r.id)?.stage===r.stage).map(r=>r.id))
   for(const id of selected) if(!retained.has(id)) selected.delete(id)
   if(!retained.has(anchor)) anchor=null
   const local=tab==='local'
@@ -359,7 +358,6 @@ function reset() {
   if(playlist.some(r=>r.device)) closePlayer()
   client=null
   stopping=false
-  proofs.clear()
   preview=null
   old?.disconnect()
   setTab('local')
@@ -405,7 +403,6 @@ async function connect() {
       if(!busy) render()
     }
     if(!s.connected&&!s.connecting&&s.deviceName) {
-      proofs.clear()
       preview=null
       if(playlist.some(r=>r.device)) closePlayer()
       if($('modal').open) $('modal').close('cancel')
@@ -422,9 +419,9 @@ async function connect() {
   setTab('device')
   if(!unavailable) note(t('点击整行选择，再点取消。按住 Shift 可连续选择。','Click a row to toggle selection. Shift-click to select a range.'))
 }
-async function read(row,label) {
+async function read(row,label,{fresh=false}={}) {
   guard()
-  if(tempFor(row)) return preview
+  if(!fresh&&tempFor(row)) return preview
   const controller=new AbortController()
   const signal=controller.signal
   activeRead=controller
@@ -441,9 +438,9 @@ async function read(row,label) {
     const digest=await crypto.subtle.digest('SHA-256',await data.ogg.arrayBuffer())
     guard()
     signal.throwIfAborted()
-    proofs.set(row.id,{id:row.id,ms:data.durationMs,marks:data.marks,
-      sha:Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')})
-    return data
+    const proof={id:row.id,ms:data.durationMs,marks:data.marks,
+      sha:Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')}
+    return {...data,proof}
   } finally { activeRead=null; $('abort').hidden=$('progress').hidden=true }
 }
 function encode(blob) {
@@ -473,11 +470,11 @@ async function copy(list) {
   }
   const fresh=list.filter(r=>r.stage==='new')
   for(const [i,r] of fresh.entries()) {
-    const {ogg,marks}=await read(r,t('正在导出 ','Exporting ')+(i+1)+' / '+fresh.length)
+    const {ogg,marks,proof}=await read(r,t('正在导出 ','Exporting ')+(i+1)+' / '+fresh.length)
     note(t('正在本机解码，检查录音完整性…','Verifying the recording locally…'))
     const saved=await call('save',{id:r.id,ms:r.ms,marks,base64:await encode(ogg)})
     guard()
-    assertMatch(r,saved,proofs.get(r.id))
+    assertMatch(r,saved,proof)
     savedCount++
     library=[...library,saved]
   }
@@ -528,28 +525,30 @@ async function remove(list,{direct=false}={}) {
     t('这批录音中有尚未核验本机副本的文件。不会自动导出，永久删除后无法撤销。请核对时间和时长。',
       'Some recordings have no verified local copy. No export will be made. Permanent deletion cannot be undone. Check the dates and lengths.'),list)
     : await promptUser(t('先核对这批副本','Check these copies'),
-    t('将比对每条录音的内容、时长和标记。可能需要再次通过蓝牙读取。核验后还会请你确认，才会删除设备原件。','FreeBean checks audio, duration and marks, reading again over Bluetooth if needed. You will be asked again before any originals are deleted.'),list)
+    t('将比对每条录音的内容、时长和标记。将再次通过蓝牙读取。核验后还会请你确认，才会删除设备原件。','FreeBean checks audio, duration and marks, reading the device again over Bluetooth. You will be asked again before any originals are deleted.'),list)
   if(!yes) return note(t('已取消，原件保留。','Cancelled. Originals kept.'))
   guard()
   await cleanup(list,{
     client,guard,allowUnverified:direct&&risk,
-    read:async row=>{
-      if(!proofs.has(row.id)) await read(row,t('核对设备录音','Checking recording'))
-      return proofs.get(row.id)
-    },
+    // A previous preview is not evidence of the current contents of a device slot.
+    read:async row=>(await read(row,t('核对设备录音','Checking recording'),{fresh:true})).proof,
     verify:r=>call('verify',{id:r.id}),
     confirm:(ids,unverified)=>call('confirmDelete',{ids,unverified}),
     cancel:()=>call('cancelDelete'),
     progress:(step,n)=>{
-      if(step==='done') {done=n;return}
+      if(step==='done') {
+        done=n
+        const id=list[n-1].id
+        selected.delete(id)
+        if(preview?.fileId===id) preview=null
+        if(playlist.some(r=>r.device && r.id===id)) closePlayer()
+        return
+      }
       const msg=step==='verify'?t('正在核验','Checking'):t('正在删除并回读','Removing and checking')
       note(msg+'　'+(n+1)+' / '+list.length)
     }
   })
   if(!done) return note(t('已取消，设备原件保留。','Cancelled. Originals kept.'))
-  if(playlist.some(r=>list.some(deleted=>deleted.id===r.id))) closePlayer()
-  if(list.some(r=>r.id===preview?.fileId)) preview=null
-  for(const row of list) proofs.delete(row.id)
   selected.clear()
   await load()
   note(t('已从设备删除并回读确认 '+done+' 条，本机文件未改动。',done+' removed and confirmed. Local files unchanged.'))

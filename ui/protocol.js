@@ -164,7 +164,7 @@ export function parseDeviceInfo(payload) {
   }
   if (payload.length > offset) result.boxBattery = batteryPercent(payload[offset++])
   if (payload.length >= offset + 6) {
-    result.boxMac = [...payload.slice(offset, offset + 6)].map((value) => value.toString(16).padStart(2, '0')).join(':')
+    // Skip the case address: it is not used for device selection or export.
     offset += 6
   }
   if (payload.length >= offset + 6) {
