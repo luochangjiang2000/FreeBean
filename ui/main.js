@@ -24,6 +24,7 @@ const recorder=document.querySelector('.recorder')
 const hardware=document.querySelector('.hardware')
 let unavailable=false
 let library=[],folder='',client=null,tab='local',rows=[],busy=false,soundURL=null,transfer='',done=0
+let playlist=[], position=0
 const selected=new Set()
 const proofs=new Map()
 const online=()=>!!client?.snapshot().connected
@@ -52,7 +53,8 @@ function translate(english) {
     connect:t('连接录音豆','Connect recorder'),disconnect:t('断开连接','Disconnect'),
     help:t('使用说明','Guide'),lang:t('English','中文'),refresh:t('刷新','Refresh'),
     copyNew:t('导出全部新录音','Export all new'),copy:t('导出所选','Export selected'),
-    move:t('移动到本机','Move to Mac'),remove:t('清理设备副本','Remove copies'),
+    listen:t('试听所选','Listen'),previous:t('上一条','Previous'),next:t('下一条','Next'),
+    move:t('移动到本机','Move to Mac'),remove:t('从豆中删除','Delete from device'),
     date:t('录音时间 · 本地时区','Recorded · local time'),duration:t('时长','Length'),
     marksLabel:t('标记','Marks'),state:t('状态','Status'),abort:t('中止传输','Stop transfer'),
     motto:t('让你的录音，回到你手里。','Your recordings, back in your hands.'),
@@ -82,9 +84,13 @@ function controls() {
   $('copy').hidden=clean
   $('copy').disabled=busy||!chosen.some(r=>r.stage==='new'||r.stage==='device')||chosen.some(r=>r.stage==='error')
   $('move').disabled=busy||!folder||!chosen.length||chosen.some(r=>r.stage==='error')
-  $('remove').hidden=!folder
+  $('listen').disabled=busy||!chosen.length||chosen.some(r=>r.stage==='error')
+  $('previous').hidden=$('next').hidden=playlist.length<2
+  $('previous').disabled=busy||position===0
+  $('next').disabled=busy||position>=playlist.length-1
+  $('remove').textContent=clean?t('清理设备副本','Remove copies'):t('从豆中删除','Delete from device')
   $('move').hidden=clean||!folder
-  $('remove').disabled=busy||!folder||!chosen.length||chosen.some(r=>r.stage!=='imported')
+  $('remove').disabled=busy||!chosen.length||chosen.some(r=>r.stage==='error'||(clean&&r.stage!=='imported'))
   $('all').checked=chosen.length>0&&chosen.length===rows.length
   $('all').indeterminate=chosen.length>0&&chosen.length<rows.length
   $('all').disabled=busy||!rows.length
@@ -205,7 +211,7 @@ async function load(op='list',args) {
 }
 function reset() {
   const old=client
-  if(!folder&&soundURL) closePlayer()
+  if(playlist.some(r=>r.device)) closePlayer()
   client=null
   proofs.clear()
   old?.disconnect()
@@ -241,6 +247,7 @@ async function connect() {
     if(client!==current) return
     if(!s.connected&&!s.connecting&&s.deviceName) {
       proofs.clear()
+      if(playlist.some(r=>r.device)) closePlayer()
       if($('modal').open) $('modal').close('cancel')
       if(!busy) {note(t('已断开，请重新连接。','Disconnected. Reconnect to browse the recorder.'));render()}
     }
@@ -253,7 +260,7 @@ async function connect() {
   await load()
   guard()
   setTab('device')
-  if(!unavailable) note(t('点击播放键试听，勾选后可导出。设备上的原件会保留。','Play a recording or select recordings to export. Export keeps originals.'))
+  if(!unavailable) note(t('勾选后可试听、导出或从录音豆删除。','Select recordings to listen, export or delete from the recorder.'))
 }
 async function read(row,label) {
   guard()
@@ -315,37 +322,54 @@ function promptUser(title,reason,list=[]) {
   const modal=$('modal')
   $('prompt').textContent=title
   $('reason').textContent=reason
+  const risk=list.some(r=>r.stage!=='imported')
+  $('risk').hidden=!risk
+  $('ack').checked=false
+  $('warning').textContent=t('我知道未核验的录音可能只有这一份，仍要继续。','I understand that unverified recordings may have no other copy.')
+  $('confirm').classList.toggle('danger',risk)
+  $('confirm').disabled=risk
+  $('ack').onchange=()=>{ $('confirm').disabled=risk&&!$('ack').checked }
   $('checklist').replaceChildren()
   for(const row of list) {
     const item=document.createElement('div')
     item.textContent=date(row.id)+'　'+duration(row.ms,true)
+    if(row.stage!=='imported'){
+      item.className='warn'
+      item.textContent+=t('　未核验副本','　Unverified')
+    }
     $('checklist').append(item)
   }
   $('confirm').hidden=!list.length
-  $('confirm').textContent=t('核对副本','Verify copies')
+  $('confirm').textContent=risk?t('继续确认','Continue'):t('核对副本','Verify copies')
   $('cancel').textContent=list.length?t('取消','Cancel'):t('知道了','Close')
   $('cancel').onclick=()=>modal.close('cancel')
   $('confirm').onclick=()=>modal.close('confirmed')
   modal.returnValue=''
   return new Promise(resolve=>{
-    modal.onclose=()=>resolve(modal.returnValue==='confirmed')
+    modal.onclose=()=>resolve(modal.returnValue==='confirmed'&&(!risk||$('ack').checked))
     modal.showModal()
   })
 }
-async function remove(list) {
+async function remove(list,{direct=false}={}) {
   guard()
-  const yes=await promptUser(t('先核对这批副本','Check these copies'),
+  const risk=list.some(r=>r.stage!=='imported')
+  if(!list.length||list.some(r=>r.stage==='error')||(risk&&!direct)) return
+  audio.pause()
+  const yes=risk ? await promptUser(t('从录音豆删除所选录音？','Delete from the recorder?'),
+    t('这批录音中有尚未核验本机副本的文件。不会自动导出，永久删除后无法撤销。请核对时间和时长。',
+      'Some recordings have no verified local copy. No export will be made. Permanent deletion cannot be undone. Check the dates and lengths.'),list)
+    : await promptUser(t('先核对这批副本','Check these copies'),
     t('将比对每条录音的内容、时长和标记。可能需要再次通过蓝牙读取。核验后还会请你确认，才会删除设备原件。','FreeBean checks audio, duration and marks, reading again over Bluetooth if needed. You will be asked again before any originals are deleted.'),list)
   if(!yes) return note(t('已取消，原件保留。','Cancelled. Originals kept.'))
   guard()
   await cleanup(list,{
-    client,guard,
+    client,guard,allowUnverified:direct&&risk,
     read:async row=>{
       if(!proofs.has(row.id)) await read(row,t('核对设备录音','Checking recording'))
       return proofs.get(row.id)
     },
     verify:r=>call('verify',{id:r.id}),
-    confirm:ids=>call('confirmDelete',{ids}),
+    confirm:(ids,unverified)=>call('confirmDelete',{ids,unverified}),
     cancel:()=>call('cancelDelete'),
     progress:(step,n)=>{
       if(step==='done') {done=n;return}
@@ -353,11 +377,12 @@ async function remove(list) {
       note(msg+'　'+(n+1)+' / '+list.length)
     }
   })
-  if(!done) return note(t('副本已核验，设备原件保留。','Copies verified. Originals kept.'))
+  if(!done) return note(t('已取消，设备原件保留。','Cancelled. Originals kept.'))
+  if(playlist.some(r=>list.some(deleted=>deleted.id===r.id))) closePlayer()
   for(const row of list) proofs.delete(row.id)
   selected.clear()
   await load()
-  note(t('已从设备删除并回读确认 '+done+' 条，本机副本保留。',done+' removed and confirmed. Local copies kept.'))
+  note(t('已从设备删除并回读确认 '+done+' 条，本机文件未改动。',done+' removed and confirmed. Local files unchanged.'))
 }
 async function move(list) {
   await copy(list)
@@ -369,6 +394,8 @@ async function move(list) {
   await remove(moved)
 }
 function closePlayer(){
+  playlist=[]
+  position=0
   audio.pause()
   audio.removeAttribute('src')
   audio.load()
@@ -376,8 +403,10 @@ function closePlayer(){
   soundURL=null
   $('player').hidden=true
 }
-async function play(row) {
+async function play(row,queue=[row],index=0) {
   closePlayer()
+  playlist=queue
+  position=index
   const local=row.stage==='imported'
   let file,marks
   if(local){
@@ -395,7 +424,7 @@ async function play(row) {
   soundURL=URL.createObjectURL(file)
   audio.src=soundURL
   $('player').hidden=false
-  $('now').textContent=(local?t('本机试听','Local'):t('设备试听','Recorder'))+'　'+date(row.id)
+  $('now').textContent=(queue.length>1?(index+1)+' / '+queue.length+'　':'')+(local?t('本机试听','Local'):t('设备试听','Recorder'))+'　'+date(row.id)
   $('marks').replaceChildren()
   for(const ms of marks) {
     const b=document.createElement('button')
@@ -417,7 +446,17 @@ $('refresh').onclick=()=>run(async()=>{
 })
 $('copy').onclick=()=>run(()=>copy(picked()))
 $('move').onclick=()=>run(()=>move(picked()))
-$('remove').onclick=()=>run(()=>remove(picked()))
+$('remove').onclick=()=>run(()=>remove(picked(),{direct:tab==='device'||tab==='new'}))
+$('listen').onclick=()=>run(()=>{
+  const queue=picked()
+  if(queue.length) return play(queue[0],queue)
+})
+for(const [button,delta] of [['previous',-1],['next',1]]) {
+  $(button).onclick=()=>run(()=>{
+    const index=position+delta
+    if(playlist[index]) return play(playlist[index],playlist,index)
+  })
+}
 $('all').onchange=()=>{
   selected.clear()
   if($('all').checked) for(const r of rows) selected.add(r.id)
@@ -436,8 +475,8 @@ $('lang').onclick=()=>{closePlayer();translate(document.documentElement.lang!=='
 $('tips').onclick=()=>promptUser(t('如何连接安克录音豆？','Connect your D3200'),t(
   '1. 确认录音已结束。将录音豆放回有电的充电舱，再取出放在 Mac 旁。\n\n2. 断开飞书、旧网页和其他录音管理器，不用解绑设备。\n\n3. 点「连接录音豆」，允许蓝牙访问，选中自己的设备。','1. Stop recording. Place the recorder in its charged case, then take it out near your Mac.\n\n2. Disconnect other apps or tabs. Do not unbind the recorder.\n\n3. Click Connect recorder, allow Bluetooth access and select your D3200.'))
 $('help').onclick=()=>promptUser(t('自在豆 · 使用说明','FreeBean guide'),t(
-  '1. 结束录音，断开飞书和其他客户端。唤醒录音豆，点击连接。\n\n2. 连接后可直接试听。勾选录音，点「导出所选」时再选文件夹。标记可以点击跳转。设备上的长录音需要先读完才能试听。\n\n3. 移动会先导出，再核验并请你确认是否删除原件。只允许清理与本机副本一致的设备录音。\n\n4. 本地时间来自设备，换时区可能导致显示变化。自在豆不上传数据，请注意所选文件夹的云同步设置。\n\n非官方应用。感谢 Recording Bean Web、Soundcore 和 BeanPod 开源社区。',
-  '1. Stop recording, disconnect Feishu or other clients, then wake and connect your recorder.\n\n2. Browse first. Choose a destination when you click Export selected. Preview loads the entire file first. Click marks to seek.\n\n3. Move exports, verifies and asks you to confirm removal. Only matching local copies qualify.\n\n4. Dates use local time. FreeBean never uploads audio. Check cloud sync settings for your folder.\n\nUnofficial app. Thanks to Recording Bean Web, Soundcore and BeanPod.'))
+  '1. 结束录音，断开飞书和其他客户端。唤醒录音豆，点击连接。\n\n2. 连接后可直接试听。勾选多条后用「上一条」「下一条」逐条试听。只有导出时才需要选文件夹。标记可以点击跳转。设备上的长录音需要先读完才能试听。\n\n3. 移动会先导出，再核验并请你确认是否删除原件。「从豆中删除」也可删除未导出的录音，不会替你备份。\n\n4. 本地时间来自设备，换时区可能导致显示变化。自在豆不上传数据，请注意所选文件夹的云同步设置。\n\n非官方应用。感谢 Recording Bean Web、Soundcore 和 BeanPod 开源社区。',
+  '1. Stop recording, disconnect Feishu or other clients, then wake and connect your recorder.\n\n2. Browse first. Choose a destination when you click Export selected. Preview loads the entire file first. Click marks to seek.\n\n3. Move exports, verifies and asks you to confirm removal. Delete from device can permanently remove recordings without making a copy.\n\n4. Dates use local time. FreeBean never uploads audio. Check cloud sync settings for your folder.\n\nUnofficial app. Thanks to Recording Bean Web, Soundcore and BeanPod.'))
 window.addEventListener('pagehide',()=>{closePlayer();reset()})
 translate(!(window.initialLocale||navigator.language).toLowerCase().startsWith('zh'))
 run(load)

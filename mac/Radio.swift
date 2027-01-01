@@ -40,10 +40,11 @@ final class Radio: NSObject, WKScriptMessageHandlerWithReply, CBCentralManagerDe
         }
     }
 
-    func confirmDelete(ids: [Int], window: NSWindow, reply: @escaping Reply) {
+    func confirmDelete(ids: [Int], unverified: Set<Int>, window: NSWindow, reply: @escaping Reply) {
         guard let token = connectedSession, selected?.state == .connected,
               confirmation == nil, !ids.isEmpty, Set(ids).count == ids.count,
-              ids.allSatisfy({ verified.contains($0) }) else {
+              unverified.isSubset(of: Set(ids)),
+              ids.allSatisfy({ $0 > 0 && $0 < Int(UInt32.max) && (verified.contains($0) || unverified.contains($0)) }) else {
             return reply(nil, tr("请重新连接并校验本机副本。", "Reconnect and verify local copies before deletion."))
         }
         authorized.removeAll()
@@ -53,12 +54,19 @@ final class Radio: NSObject, WKScriptMessageHandlerWithReply, CBCentralManagerDe
         alert.alertStyle = .warning
         alert.messageText = tr("从录音豆永久删除 \(ids.count) 条录音？", "Permanently delete \(ids.count) recording(s) from the recorder?")
         alert.informativeText = tr("此操作无法撤销。Mac 上的副本会保留。", "This cannot be undone. Your Mac copies will be kept.")
+        if !unverified.isEmpty {
+            alert.informativeText = tr("其中 \(unverified.count) 条没有经过核验的本机副本。删除可能使录音永久丢失。不会同时导出。",
+                                       "\(unverified.count) recording(s) have no verified local copy. They may be lost forever. This action does not export them.")
+        }
         let formatter = DateFormatter()
         formatter.dateFormat = "yyyy-MM-dd HH:mm:ss"
-        let times = ids.map { formatter.string(from: Date(timeIntervalSince1970: TimeInterval($0))) }
-        let lines = NSScrollView(frame: NSRect(x: 0, y: 0, width: 305, height: min(165, CGFloat(ids.count) * 23 + 12)))
+        let times = ids.map { id in
+            formatter.string(from: Date(timeIntervalSince1970: TimeInterval(id))) +
+                (unverified.contains(id) ? tr("  未核验", "  Unverified") : "")
+        }
+        let lines = NSScrollView(frame: NSRect(x: 0, y: 0, width: 365, height: min(165, CGFloat(ids.count) * 23 + 12)))
         lines.hasVerticalScroller = true
-        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 280, height: CGFloat(ids.count) * 23 + 12))
+        let text = NSTextView(frame: NSRect(x: 0, y: 0, width: 340, height: CGFloat(ids.count) * 23 + 12))
         text.isEditable = false
         text.font = .monospacedDigitSystemFont(ofSize: 14, weight: .regular)
         text.string = times.joined(separator: "\n")

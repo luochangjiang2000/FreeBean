@@ -35,7 +35,9 @@ FreeBean-1700000000/
 
 「待清理」先按编号、时长和本地文件状态筛选，点清理后才做完整比对。读取可能很慢。音频或标记不同会停止，不覆盖已有文件。不同设备可能出现相同编号，建议为每颗豆单独选择文件夹。
 
-普通「导出」不删除设备文件。「移动」先导出，取消确认后两份都会保留。确认删除后程序逐条执行、逐条回读。如果中断或回读不一致，已删掉的无法恢复。重新连接查看设备列表，不要连续点删除。自在豆不提供直接删除未导出录音的入口。
+普通「导出」不删除设备文件。「移动」先导出，取消确认后两份都会保留。确认删除后程序逐条执行、逐条回读。如果中断或回读不一致，已删掉的无法恢复。重新连接查看设备列表，不要连续点删除。
+
+在「设备录音」里，勾选后可以用「试听所选」逐条切换。若确认不再需要，点「从豆中删除」，无需先导出。未核验副本的条目会单独标出，勾选风险提示后再次确认才会永久删除。中途取消不会替你导出或删除。
 
 ## 已知范围 · Compatibility
 
@@ -50,4 +52,4 @@ FreeBean-1700000000/
 - Complete any manufacturer-required setup first. Stop recording, disconnect other apps, check macOS Bluetooth permission and wake the device. Do not unbind or reset for troubleshooting. Unsynced files can be lost.
 - Start with a disposable 20-second clip with two marks a few seconds apart. Connect and preview. Click Export selected and choose a dedicated directory per device, then disconnect and verify playback. Keep the app open and the Mac awake during transfer.
 - The example above uses UTC. Filenames use local time. JSON contains the recording ID (Unix seconds), length and mark offsets in milliseconds, time zone offset in seconds, byte count and SHA-256. CSV contains one-based mark numbers and relative milliseconds. Preserve all three filenames. Edit a separate copy.
-- The Backed up view lists candidates. Cleanup compares audio, marks and duration before prompting. Cancel keeps both copies. You cannot delete unexported recordings. If interrupted, reconnect and inspect the list. Do not repeatedly press delete.
+- The Backed up view lists candidates. Cleanup compares audio, marks and duration before prompting. Cancel keeps both copies. In Recorder, select one or more items to preview or delete without choosing a folder. Unverified items require explicit risk acknowledgement and a native confirmation. No backup is made. If interrupted, reconnect and inspect the list. Do not repeatedly press delete.

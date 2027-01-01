@@ -36,3 +36,29 @@ const calls=[]
 await assert.rejects(cleanup(rows,{...test,client:{async deleteRecording(id){calls.push(id);throw Error('no ack')}}}))
 assert.deepEqual(calls,[a.fileId])
 console.log('Copy comparison, explicit confirmation, interrupted batches and conflict protection passed.')
+
+// Only explicit device deletion allows recordings with no known local copy.
+const unclassified=inventory([a,b],null)
+const directCalls=[]
+const direct={
+  ...test,allowUnverified:true,
+  read(){throw Error('do not download')},verify(){throw Error('do not read a folder')},
+  client:{async deleteRecording(id){directCalls.push(id)}},
+  confirm(ids,unverified){assert.deepEqual(ids,[a.fileId,b.fileId]);assert.deepEqual(ids,unverified);return true}
+}
+await assert.rejects(cleanup(unclassified,test))
+await assert.rejects(cleanup([conflict],direct))
+for(const result of [false,null,undefined,1,'true'])
+  assert.equal(await cleanup(unclassified,{...direct,confirm:()=>result}),0)
+assert.deepEqual(directCalls,[])
+assert.equal(await cleanup(unclassified,direct),2)
+assert.deepEqual(directCalls,[a.fileId,b.fileId])
+const mixed=[saved,fresh]
+await assert.rejects(cleanup(mixed,{...direct,read:copy,verify:r=>({...copy(r),marks:[]})}))
+assert.equal(await cleanup(mixed,{...direct,read:copy,verify:copy,confirm(ids,unverified){
+  assert.deepEqual(ids,[a.fileId,b.fileId])
+  assert.deepEqual(unverified,[b.fileId])
+  return false
+}}),0)
+assert.deepEqual(directCalls,[a.fileId,b.fileId])
+console.log('Explicit direct removal: no auto-export, strict consent, mixed selections and conflicts passed.')

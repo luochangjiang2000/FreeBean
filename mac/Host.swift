@@ -58,8 +58,9 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
             return reply(true, nil)
         }
         if op == "cancelDelete" { radio?.cancelDelete(); return reply(true, nil) }
-        if op == "confirmDelete", let radio, let ids = body["ids"] as? [Int] {
-            return radio.confirmDelete(ids: ids, window: window, reply: reply)
+        if op == "confirmDelete", let radio, let ids = body["ids"] as? [Int],
+           let unverified = body["unverified"] as? [Int] {
+            return radio.confirmDelete(ids: ids, unverified: Set(unverified), window: window, reply: reply)
         }
         guard !choosing else { return reply(nil, tr("请先完成目录选择", "Finish selecting the folder first")) }
         if op == "choose" {

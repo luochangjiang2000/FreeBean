@@ -19,15 +19,19 @@ export function assertMatch(row, copy, source) {
 }
 
 // Recheck every local copy before the native prompt, and again immediately before each command.
-export async function cleanup(rows, {client,verify,read,guard,confirm,cancel,progress}) {
-  if (!rows.length || rows.some(r=>!r.device || r.stage!=='imported') ||
+export async function cleanup(rows, {client,verify,read,guard,confirm,cancel,progress,allowUnverified=false}) {
+  const unverified=rows.filter(r=>r.stage!=='imported').map(r=>r.id)
+  if (!rows.length || rows.some(r=>!r.device || !Number.isInteger(r.id) || r.id<=0 ||
+      !Number.isInteger(r.ms)||r.ms<=0||
+      !(r.stage==='imported'||(allowUnverified===true&&['new','device'].includes(r.stage)))) ||
       new Set(rows.map(r=>r.id)).size !== rows.length)
-    throw new Error(t('只能清理已导出的录音。','Only exported recordings may be removed.'))
+    throw new Error(t('无法确认所选设备录音，请刷新列表。','Cannot verify the selection. Refresh the recorder list.'))
   let count=0
   const proofs=[]
   try {
     for (const [i,r] of rows.entries()) {
       guard()
+      if(r.stage!=='imported') { proofs.push(null); continue }
       progress('verify',i)
       const source=await read(r)
       guard()
@@ -35,10 +39,10 @@ export async function cleanup(rows, {client,verify,read,guard,confirm,cancel,pro
       proofs.push(source)
     }
     guard()
-    if (!await confirm(rows.map(r=>r.id))) return 0
+    if (await confirm(rows.map(r=>r.id),unverified)!==true) return 0
     for (const [i,r] of rows.entries()) {
       guard()
-      assertMatch(r,await verify(r),proofs[i])
+      if(r.stage==='imported') assertMatch(r,await verify(r),proofs[i])
       guard()
       progress('delete',i)
       await client.deleteRecording(r.id,r.ms)

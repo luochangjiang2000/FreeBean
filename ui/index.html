@@ -74,17 +74,18 @@
     <div class="empty" id="empty" hidden></div>
   </div>
   <section id="player" hidden>
-    <div class="line"><strong id="now"></strong><button id="closePlayer">×</button></div>
+    <div class="line"><strong id="now"></strong><button id="previous"></button><button id="next"></button><button id="closePlayer">×</button></div>
     <audio id="audio" controls preload="metadata"></audio><div id="marks"></div>
   </section>
   <section class="bar" id="bar" hidden>
     <span id="selected"></span>
-    <button class="primary" id="copy"></button><button id="move"></button>
+    <button id="listen"></button><button class="primary" id="copy"></button><button id="move"></button>
     <button class="danger" id="remove"></button>
   </section>
   <footer><div><output role="status" id="status"></output><progress id="progress" max="100" hidden></progress></div><button hidden id="abort"></button></footer>
 </main>
 <dialog id="modal" aria-labelledby="prompt"><h2 id="prompt"></h2><p id="reason"></p><div id="checklist"></div>
+  <label id="risk" hidden><input id="ack" type="checkbox"><span id="warning"></span></label>
   <div class="choices"><button id="cancel" autofocus></button><button id="confirm" class="primary"></button></div>
 </dialog>
 <script>/*JS*/</script></body></html>

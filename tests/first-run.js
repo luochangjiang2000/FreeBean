@@ -10,13 +10,19 @@ const click=async id=>{
 }
 expect(visible('start')&&!visible('choose')&&!visible('connect'),'first screen')
 expect(!document.querySelector('nav').getClientRects().length,'first screen sidebar')
-let requests=0,reads=0,saves=0
+let requests=0,reads=0,saves=0,confirmations=0,deletes=0
 const files=[1,2,3].map(n=>({fileId:1700000000+n,sizeBytes:200}))
 const records=[{id:files[0].fileId,stage:'imported',marks:[],ms:200}]
 const dir={folder:'/demo',records}
 let current={folder:'',records:[]}
 window.freebean.call=async(op,args)=>{
   if(op==='list')return current
+  if(op==='confirmDelete'){
+    confirmations++
+    expect(args.unverified.join(',')===args.ids.join(',')&&args.ids.length===2,'unverified IDs')
+    return false
+  }
+  if(op==='cancelDelete')return true
   if(op==='choose'){
     requests++
     expect(args.count===2,'prompt count')
@@ -36,6 +42,7 @@ window.freebean.call=async(op,args)=>{
 let connected=false
 Object.assign(modules.d3200BrowserClient.D3200BrowserClient.prototype,{
   async connect(){connected=true},
+  async deleteRecording(){deletes++},
   snapshot(){return {files,connected,device:{firmwareVersion:'mock'}}},
   disconnect(){connected=false},
   async exportRecording(fileId){
@@ -44,11 +51,30 @@ Object.assign(modules.d3200BrowserClient.D3200BrowserClient.prototype,{
   }
 })
 await click('start')
-expect(!visible('state')&&!visible('move')&&!visible('remove')&&!visible('choose')&&!visible('copyNew'),'premature status or action')
+expect(!visible('state')&&!visible('move')&&visible('remove')&&visible('listen')&&!visible('choose')&&!visible('copyNew'),'premature status or action')
 expect(el('files').rows.length===3 && requests===0,'browse')
 const boxes=[...el('files').querySelectorAll('input')]
 boxes[1].click()
 boxes[2].click()
+expect(requests===0&&reads===0&&saves===0&&deletes===0,'selecting must have no side effects')
+el('audio').play=async()=>{}
+await click('listen')
+expect(visible('next')&&reads===1,'selected preview')
+await click('next')
+expect(reads===2&&visible('previous')&&el('next').disabled,'last preview')
+await click('previous')
+expect(reads===3&&requests===0&&saves===0,'preview does not ask or export')
+await click('closePlayer')
+el('remove').click()
+expect(el('modal').open&&visible('risk')&&el('confirm').disabled,'direct delete needs risk acknowledgment')
+await click('cancel')
+expect(confirmations===0&&deletes===0,'cancel must not authorize')
+el('remove').click()
+el('ack').click()
+await click('confirm')
+expect(confirmations===1&&deletes===0&&requests===0&&reads===3&&saves===0,'cancel native confirmation')
+expect(el('files').querySelectorAll('input:checked').length===2,'selection lost on delete cancel')
+reads=0
 await click('copy')
 expect(requests===1&&reads===0&&saves===0,'cancelled export')
 expect(el('files').querySelectorAll('input:checked').length===2,'selection lost on cancel')

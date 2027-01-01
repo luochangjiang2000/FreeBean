@@ -117,3 +117,11 @@ dialog p{white-space:pre-line;line-height:1.7}
 @media(prefers-color-scheme:dark){:root{color-scheme:dark;--ink:#e4eef0;--bg:#14232b;--line:#33434b;--wash:#22333d;--dim:#aec1c6;--mint:#163e40;--green:#85e0cd;--red:#ffa591}.new{background:#4c3926;color:#ffda96}aside{background:#0d2028}.primary{background:#116e6c}button,select{color:inherit}}
 
 body.first aside{background:none}
+
+#risk{display:flex;align-items:flex-start;gap:8px;margin-top:15px;color:var(--red);font-weight:550}
+#ack{flex:none}
+#previous,#next{min-height:26px;font-size:12px;padding:3px 7px}
+#player .line{flex-wrap:wrap}
+#bar{flex-wrap:wrap}
+#confirm.danger{color:white;background:#a43129;border:0}
+#confirm.danger:hover:not(:disabled){background:#80271f}
