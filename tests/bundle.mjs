@@ -16,3 +16,6 @@ for (const kind of ['script','style']) {
 }
 assert(!/<(?:script|iframe|link)\b[^>]*\b(?:src|href)\s*=/i.test(page))
 console.log('Packaged page: pinned scripts and styles, no network sources.')
+
+const logo=readFileSync(new URL('../ui/FreeBean.svg',import.meta.url),'utf8').trim()
+assert(page.includes(logo) && !page.includes('<!--FREEBEAN_LOGO-->'))

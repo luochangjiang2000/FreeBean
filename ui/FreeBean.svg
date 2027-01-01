@@ -1,0 +1,26 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1024" height="1024" viewBox="0 0 1024 1024" aria-hidden="true">
+  <defs>
+    <linearGradient id="fb-tile" x1="0.12" y1="0" x2="0.81" y2="1">
+      <stop stop-color="#908bff"/><stop offset=".46" stop-color="#5654d8"/><stop offset="1" stop-color="#343498"/>
+    </linearGradient>
+    <linearGradient id="fb-bevel" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#c2c5ff"/><stop offset=".45" stop-color="#6d6fe0"/><stop offset="1" stop-color="#292879"/>
+    </linearGradient>
+    <linearGradient id="fb-silver" x1=".15" y1=".1" x2=".77" y2=".93">
+      <stop stop-color="#ffffff"/><stop offset=".42" stop-color="#fafbff"/><stop offset=".8" stop-color="#d8deef"/><stop offset="1" stop-color="#f4f6ff"/>
+    </linearGradient>
+    <linearGradient id="fb-wave" x1="0" y1="0" x2="0" y2="1">
+      <stop stop-color="#6665df"/><stop offset="1" stop-color="#373798"/>
+    </linearGradient>
+    <radialGradient id="fb-signal" cx=".3" cy=".25" r=".8">
+      <stop stop-color="#ffcfac"/><stop offset="1" stop-color="#ff835e"/>
+    </radialGradient>
+  </defs>
+  <rect x="100" y="100" width="824" height="824" rx="194" fill="url(#fb-bevel)"/>
+  <rect x="106" y="107" width="812" height="808" rx="188" fill="url(#fb-tile)"/>
+  <path d="M221 565 C221 361 402 208 573 208 C691 208 770 269 770 350 C770 426 709 456 654 493 C600 530 625 583 587 674 C560 745 491 801 400 801 C295 801 221 703 221 565Z" fill="#1e1c6f" opacity=".4" transform="translate(0 21)"/>
+  <path d="M221 565 C221 361 402 208 573 208 C691 208 770 269 770 350 C770 426 709 456 654 493 C600 530 625 583 587 674 C560 745 491 801 400 801 C295 801 221 703 221 565Z" fill="url(#fb-silver)" stroke="#f7f8ff" stroke-width="6"/>
+  <path d="M327 496v68 M410 415v213 M493 361v222 M576 408v58" fill="none" stroke="url(#fb-wave)" stroke-linecap="round" stroke-width="55"/>
+  <circle cx="742" cy="628" r="69" fill="#25266d" opacity=".4"/>
+  <circle cx="742" cy="616" r="69" fill="url(#fb-signal)"/>
+</svg>

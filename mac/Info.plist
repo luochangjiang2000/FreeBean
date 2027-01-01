@@ -10,7 +10,7 @@
   <key>CFBundleIconFile</key><string>FreeBean.icns</string>
   <key>CFBundlePackageType</key><string>APPL</string>
   <key>CFBundleShortVersionString</key><string>0.1.0</string>
-  <key>CFBundleVersion</key><string>6</string>
+  <key>CFBundleVersion</key><string>7</string>
   <key>LSMinimumSystemVersion</key><string>14.0</string>
   <key>LSMultipleInstancesProhibited</key><true/>
   <key>NSBluetoothAlwaysUsageDescription</key><string>连接你选择的录音豆，列出并导出录音。Connect to your recorder to browse and export audio.</string>
