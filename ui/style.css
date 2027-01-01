@@ -125,3 +125,9 @@ body.first aside{background:none}
 #bar{flex-wrap:wrap}
 #confirm.danger{color:white;background:#a43129;border:0}
 #confirm.danger:hover:not(:disabled){background:#80271f}
+
+#listenHint{font-size:12px;line-height:1.45;color:var(--dim);margin:0 0 9px}
+.listen{width:118px}
+td button.source{padding:4px 7px;min-height:30px;font-size:12px;border-radius:8px;gap:4px}
+.source svg{width:14px;height:14px}
+@media(max-width:920px){.listen{width:110px}td button.source{padding:4px 5px}#duration{width:77px}}

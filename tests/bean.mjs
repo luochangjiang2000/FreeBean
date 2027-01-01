@@ -7,9 +7,10 @@ import {u32le, checksum} from '../ui/protocol.js'
 import {D3200BrowserClient} from '../ui/d3200BrowserClient.js'
 const id = 1735689600
 const idBytes = u32le(id)
-let notify, fault=''
+let notify, fault='', hasSession=true
 Object.defineProperties(DeviceCrypto.prototype,{
-  hasSession:{get:()=>true},
+  hasSession:{get:()=>hasSession},
+  publicKey:{value:async()=>new Uint8Array(65)},
   prepareFile:{value:()=>({fileId:id,fileSize:3*166})},
   decryptChunk:{value:(_,seq,chunk)=>chunk}
 })
@@ -63,6 +64,91 @@ for (const [kind,reason] of Object.entries({
   assert.equal(client.snapshot().connected,false)
 }
 fault=''
+// Stop the transfer, not the Bluetooth session. Dispatch stale packets with
+// no A9 ACK, then verify that a subsequent read is byte-for-byte unchanged.
+const download = channel.writeValueWithoutResponse
+const stopped = new AbortController()
+stopped.abort()
+await client.connect()
+const original = client.snapshot().files
+await assert.rejects(client.exportRecording(id,{signal:stopped.signal}),{name:'AbortError'})
+let stops=0, freshPulls=0
+const ac=new AbortController()
+channel.writeValueWithoutResponse=b=>{
+  if (b[5]===26 && b[6]===7) {
+    freshPulls++
+    send(26,7,[])
+    send(26,8,[...u32le(40),3,248,255,254,...new Uint8Array(158)])
+    return
+  }
+  if (b[5]===26 && b[6]===0xa9) {
+    assert.deepEqual([...b.slice(0,9)],[8,238,0,0,0,26,169,10,0])
+    assert.equal(b[9],checksum(b.slice(0,9)))
+    stops++
+    return
+  }
+  return download(b)
+}
+const unsub=client.subscribe(s=>{
+  if (s.export?.status==='downloading'&&s.export.progress>0) ac.abort()
+})
+await assert.rejects(client.exportRecording(id,{signal:ac.signal}),{name:'AbortError'})
+unsub()
+assert.equal(stops,1)
+assert.equal(freshPulls,1)
+assert.equal(client.snapshot().connected,true)
+assert.equal(client.snapshot().export.status,'cancelled')
+assert.equal(client.snapshot().stopping,true)
+assert.deepEqual(client.snapshot().files,original)
+await assert.rejects(client.exportRecording(id),/等待/)
+await assert.rejects(client.deleteRecording(id,60),/等待/)
+const delay=ms=>new Promise(resolve=>setTimeout(resolve,ms))
+await delay(510)
+send(26,8,[42])  // malformed late chunk
+send(26,10,[0,...u32le(60),...idBytes])
+await delay(600)
+assert.equal(client.snapshot().stopping,true)
+await delay(480)
+assert.equal(client.snapshot().stopping,false)
+assert.equal(client.snapshot().connected,true)
+channel.writeValueWithoutResponse=download
+assert.deepEqual((await client.refresh()).files,original)
+const retry=await client.exportRecording(id)
+assert.deepEqual(retry.marks,[20])
+assert.equal(await hash(retry.ogg),await hash(result.ogg))
+
+// Cancel with the header still in flight and an unwritable stop command.
+const beforeEarly=client.snapshot().files
+const early=new AbortController()
+channel.writeValueWithoutResponse=b=>{
+  if (b[5]===26 && b[6]===7) {early.abort();send(26,7,[]);return}
+  if (b[5]===26 && b[6]===0xa9) {stops++;throw Error('write refused')}
+  return download(b)
+}
+await assert.rejects(client.exportRecording(id,{signal:early.signal}),{name:'AbortError'})
+assert.equal(client.snapshot().connected,true)
+assert.equal(stops,2)
+assert.deepEqual(client.snapshot().files,beforeEarly)
+assert(client.snapshot().logs.some(l=>l.message.includes('未送达')))
+client.disconnect()
+assert.equal(client.snapshot().stopping,false)
+// Cancel during setup: the file request was never issued. No stop or disconnect.
+hasSession=false
+const setup=new AbortController()
+let handshakeWrites=0
+channel.writeValueWithoutResponse=b=>{
+  if(b[5]===46) { handshakeWrites++; setup.abort(); send(46,1,[1]); return }
+  return download(b)
+}
+await client.connect()
+await assert.rejects(client.exportRecording(id,{signal:setup.signal}),{name:'AbortError'})
+assert.equal(handshakeWrites,1)
+assert.equal(client.snapshot().connected,true)
+assert.deepEqual(client.snapshot().files,original)
+hasSession=true
+client.disconnect()
+console.log('Cancel preserves the connection, ignores late packets, guards deletion and permits a fresh read.')
+channel.writeValueWithoutResponse=download
 globalThis.document={documentElement:{lang:'en'}}
 const cancelled=client.connect()
 client.disconnect()

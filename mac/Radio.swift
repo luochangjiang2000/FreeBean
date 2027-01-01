@@ -93,6 +93,7 @@ final class Radio: NSObject, WKScriptMessageHandlerWithReply, CBCentralManagerDe
         case 0x1b0e: return packet.count == 12   // files
         case 0x2e01: return packet.count == 75   // session
         case 0x1a07: return packet.count == 19 && packet[17] == 0 // completed files only
+        case 0x1aa9: return packet.count == 10 // stop offline transfer, no payload
         case 0x1a10:
             guard packet.count == 14 else { return false }
             let id = packet[9...12].reversed().reduce(0) { $0 * 256 + Int($1) }

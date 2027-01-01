@@ -25,6 +25,18 @@ const hardware=document.querySelector('.hardware')
 let unavailable=false
 let library=[],folder='',client=null,tab='local',rows=[],busy=false,soundURL=null,transfer='',done=0
 let playlist=[], position=0
+let activeRead=null, preview=null, savedCount=0, stopping=false
+function tempFor(row) {
+  return preview?.fileId===row.id && preview.durationMs===row.ms && row.device
+}
+function needsTransfer(row) {
+  return row.stage!=='imported' && !tempFor(row)
+}
+function listenLabel(row) {
+  if(row.stage==='imported') return t('本机播放','Play local')
+  if(tempFor(row)) return t('再次播放','Replay')
+  return t('传输后试听','Load & play')
+}
 const selected=new Set()
 const proofs=new Map()
 const online=()=>!!client?.snapshot().connected
@@ -56,7 +68,7 @@ function translate(english) {
     listen:t('试听所选','Listen'),previous:t('上一条','Previous'),next:t('下一条','Next'),
     move:t('移动到本机','Move to Mac'),remove:t('从豆中删除','Delete from device'),
     date:t('录音时间 · 本地时区','Recorded · local time'),duration:t('时长','Length'),
-    marksLabel:t('标记','Marks'),state:t('状态','Status'),abort:t('中止传输','Stop transfer'),
+    marksLabel:t('标记','Marks'),state:t('状态','Status'),abort:t('取消传输','Cancel transfer'),
     motto:t('让你的录音，回到你手里。','Your recordings, back in your hands.'),
     pitch:t('通过蓝牙连接安克录音豆，浏览、试听和导出录音。','Connect your soundcore Work over Bluetooth to browse, listen and export.'),
     start:t('连接录音豆','Connect recorder'),tips:t('如何连接？','How do I connect?')
@@ -82,21 +94,23 @@ function controls() {
   $('bar').hidden=tab==='local'||!active
   $('selected').textContent=t('已选 '+chosen.length+' 条',chosen.length+' selected')
   $('copy').hidden=clean
-  $('copy').disabled=busy||!chosen.some(r=>r.stage==='new'||r.stage==='device')||chosen.some(r=>r.stage==='error')
-  $('move').disabled=busy||!folder||!chosen.length||chosen.some(r=>r.stage==='error')
-  $('listen').disabled=busy||!chosen.length||chosen.some(r=>r.stage==='error')
+  $('copy').disabled=busy||stopping||!chosen.some(r=>r.stage==='new'||r.stage==='device')||chosen.some(r=>r.stage==='error')
+  $('move').disabled=busy||stopping||!folder||!chosen.length||chosen.some(r=>r.stage==='error')
+  $('listen').textContent=chosen.length?listenLabel(chosen[0]):t('试听所选','Listen')
+  $('listen').disabled=busy||!chosen.length||(stopping&&needsTransfer(chosen[0]))||chosen.some(r=>r.stage==='error')
   $('previous').hidden=$('next').hidden=playlist.length<2
-  $('previous').disabled=busy||position===0
-  $('next').disabled=busy||position>=playlist.length-1
+  $('previous').disabled=busy||position===0||(stopping&&needsTransfer(playlist[position-1]))
+  $('next').disabled=busy||position>=playlist.length-1||(stopping&&needsTransfer(playlist[position+1]))
   $('remove').textContent=clean?t('清理设备副本','Remove copies'):t('从豆中删除','Delete from device')
   $('move').hidden=clean||!folder
-  $('remove').disabled=busy||!chosen.length||chosen.some(r=>r.stage==='error'||(clean&&r.stage!=='imported'))
+  $('remove').disabled=busy||stopping||!chosen.length||chosen.some(r=>r.stage==='error'||(clean&&r.stage!=='imported'))
   $('all').checked=chosen.length>0&&chosen.length===rows.length
   $('all').indeterminate=chosen.length>0&&chosen.length<rows.length
   $('all').disabled=busy||!rows.length
   for(const id of ['refresh','connect','disconnect','search','order','help','choose','start','lang','tips']) $(id).disabled=busy
+  $('refresh').disabled=busy||stopping
   $('reveal').disabled=busy||!folder
-  for(const el of document.querySelectorAll('#files button,#files input')) el.disabled=busy
+  for(const el of document.querySelectorAll('#files button,#files input')) el.disabled=busy||(stopping&&el.classList.contains('remote'))
   for(const el of nav) el.disabled=busy||(!active&&el.dataset.tab!=='local')
 }
 function showDevice({connected,device:d}) {
@@ -120,6 +134,8 @@ function render() {
   const groups={device:devices,new:devices.filter(r=>r.stage==='new'),clean:devices.filter(r=>r.stage==='imported'),local:library}
   if(!state.connected&&tab!=='local') { setTab('local'); if(!folder) closePlayer() }
   if(state.connected&&!folder&&tab!=='device') setTab('device')
+  $('settling').hidden=!stopping
+  $('settling').textContent=t('已请求停传，正在等待录音豆停止发送。可以继续浏览和播放本机录音。','Stop requested. Waiting for the recorder to finish sending. Browsing and local playback remain available.')
   for(const b of nav) {
     const key=b.dataset.tab
     b.hidden=!folder&&key!=='device'
@@ -146,7 +162,7 @@ function render() {
   $('reveal').title=folder
   $('choose').textContent=folder?t('更改位置','Change folder'):t('选择文件夹','Choose folder')
   $('copyNew').hidden=!folder||local||tab==='clean'||!!query
-  $('copyNew').disabled=busy||!groups.new.length||!folder
+  $('copyNew').disabled=busy||stopping||!groups.new.length||!folder
   $('copyNew').onclick=()=>run(()=>copy(groups.new))
   $('empty').hidden=!!rows.length
   $('empty').textContent=groups[tab].length?t('没有匹配的录音。','No matching recordings.'):({
@@ -154,7 +170,10 @@ function render() {
     device:t('没有已完成的录音。','No finished recordings.'),new:t('没有待导出的录音。','No new recordings.'),
     clean:t('未找到匹配的本机副本。','No matching local copies.')
   })[tab]
+  $('listenHint').hidden=local||!rows.some(r=>r.stage!=='error'&&needsTransfer(r))
+  $('listenHint').textContent=t('「传输后试听」会先用蓝牙把整条录音传到 Mac 临时内存，不会保存到文件夹。长录音等待较久。','Load & play transfers the entire recording over Bluetooth to temporary memory. It does not save a file. Long recordings may take time.')
   $('all').hidden=local
+  const scroll=table.scrollTop
   $('files').replaceChildren()
   for(const row of rows) {
     const tr=$('files').insertRow()
@@ -170,9 +189,12 @@ function render() {
     const listen=tr.insertCell()
     if(row.stage!=='error') {
       const button=document.createElement('button')
-      button.title=t('试听 ','Listen ')+date(row.id)
+      const label=listenLabel(row)
+      button.title=label+' '+date(row.id)
+      button.className=needsTransfer(row)?'source remote':'source'
       button.setAttribute('aria-label',button.title)
-      button.innerHTML='<i>'+icon('play')+'</i>'
+      button.innerHTML='<i>'+icon(needsTransfer(row)?'download':'play')+'</i>'
+      button.append(label)
       button.onclick=()=>run(()=>play(row))
       listen.append(button)
     }
@@ -192,6 +214,7 @@ function render() {
     if(row.stage==='error') tag.title=t('请核实本机音频和标记文件','Check local audio and sidecars')
     tr.insertCell().append(tag)
   }
+  table.scrollTop=scroll
   controls()
 }
 async function load(op='list',args) {
@@ -213,7 +236,9 @@ function reset() {
   const old=client
   if(playlist.some(r=>r.device)) closePlayer()
   client=null
+  stopping=false
   proofs.clear()
+  preview=null
   old?.disconnect()
   setTab('local')
 }
@@ -221,14 +246,21 @@ async function run(fn) {
   if(busy) return
   busy=true
   done=0
+  savedCount=0
   controls()
   $('copyNew').disabled=true
   try { await fn() }
   catch(e) {
-    if(client) reset()
-    const message=e?.message||String(e)
-    note((done?t('已回读确认删除 '+done+' 条。',done+' removed and confirmed. '):'')+message,true)
-    try { await load() } catch {}
+    if(e?.name==='AbortError' && online()) {
+      // Never reset the device, list or selection on task cancellation.
+      const kept=savedCount?t('已导出的 '+savedCount+' 条仍在本机。',savedCount+' export(s) kept. '):''
+      note(kept+t('本次任务已取消，蓝牙仍连接。','Task cancelled. Still connected.'))
+    } else {
+      const message=e?.message||String(e)
+      note((done?t('已回读确认删除 '+done+' 条。',done+' removed and confirmed. '):'')+message,true)
+      if(!online() && client) reset()
+      try { await load() } catch {}
+    }
   } finally {
     busy=false
     $('abort').hidden=$('progress').hidden=true
@@ -236,6 +268,7 @@ async function run(fn) {
   }
 }
 function guard() {
+  if(stopping) throw new Error(t('请等设备停止发送后再试。','Wait for the previous transfer to stop.'))
   if(!online()) throw new Error(t('连接已断开，请重新连接。','Disconnected. Reconnect to continue.'))
   if(client.snapshot().recordStatus) throw new Error(t('请在设备上结束录音。','Stop the recording first.'))
 }
@@ -245,13 +278,18 @@ async function connect() {
   const current=client=new D3200BrowserClient()
   current.subscribe(s=>{
     if(client!==current) return
+    if(stopping!==!!s.stopping) {
+      stopping=!!s.stopping
+      if(!busy) render()
+    }
     if(!s.connected&&!s.connecting&&s.deviceName) {
       proofs.clear()
+      preview=null
       if(playlist.some(r=>r.device)) closePlayer()
       if($('modal').open) $('modal').close('cancel')
       if(!busy) {note(t('已断开，请重新连接。','Disconnected. Reconnect to browse the recorder.'));render()}
     }
-    if(s.connected && s.export?.status==='downloading') {
+    if(s.connected && activeRead && !activeRead.signal.aborted && s.export?.status==='downloading') {
       note(transfer+'　'+s.export.progress+'%')
       $('progress').value=s.export.progress
     } else if(s.connected) showDevice(s)
@@ -260,24 +298,31 @@ async function connect() {
   await load()
   guard()
   setTab('device')
-  if(!unavailable) note(t('勾选后可试听、导出或从录音豆删除。','Select recordings to listen, export or delete from the recorder.'))
+  if(!unavailable) note(t('勾选后选择操作。试听不等于导出。','Select recordings to manage them. Preview does not export a file.'))
 }
 async function read(row,label) {
   guard()
+  if(tempFor(row)) return preview
+  const controller=new AbortController()
+  const signal=controller.signal
+  activeRead=controller
+  $('abort').disabled=false
   transfer=label+'　'+date(row.id)
   note(transfer)
   $('progress').value=0
   $('abort').hidden=$('progress').hidden=false
   try {
-    const data=await client.exportRecording(row.id)
+    const data=await client.exportRecording(row.id,{signal})
+    signal.throwIfAborted()
     guard()
     if(data.durationMs!==row.ms||data.fileId!==row.id) throw new Error(t('录音时长或编号不符。','Duration or recording ID mismatch.'))
     const digest=await crypto.subtle.digest('SHA-256',await data.ogg.arrayBuffer())
     guard()
+    signal.throwIfAborted()
     proofs.set(row.id,{id:row.id,ms:data.durationMs,marks:data.marks,
       sha:Array.from(new Uint8Array(digest),n=>n.toString(16).padStart(2,'0')).join('')})
     return data
-  } finally { $('abort').hidden=$('progress').hidden=true }
+  } finally { activeRead=null; $('abort').hidden=$('progress').hidden=true }
 }
 function encode(blob) {
   return new Promise((resolve,reject)=>{
@@ -311,6 +356,8 @@ async function copy(list) {
     const saved=await call('save',{id:r.id,ms:r.ms,marks,base64:await encode(ogg)})
     guard()
     assertMatch(r,saved,proofs.get(r.id))
+    savedCount++
+    library=[...library,saved]
   }
   await load()
   selected.clear()
@@ -318,7 +365,7 @@ async function copy(list) {
   note(t('已导出 '+fresh.length+' 条'+(skipped?'，跳过已有的 '+skipped+' 条':'')+'，设备原件保留。',
     fresh.length+' exported. '+(skipped?skipped+' already saved. ':'')+'Originals kept.'))
 }
-function promptUser(title,reason,list=[]) {
+function promptUser(title,reason,list=[],actionLabel=null) {
   const modal=$('modal')
   $('prompt').textContent=title
   $('reason').textContent=reason
@@ -339,9 +386,9 @@ function promptUser(title,reason,list=[]) {
     }
     $('checklist').append(item)
   }
-  $('confirm').hidden=!list.length
-  $('confirm').textContent=risk?t('继续确认','Continue'):t('核对副本','Verify copies')
-  $('cancel').textContent=list.length?t('取消','Cancel'):t('知道了','Close')
+  $('confirm').hidden=!list.length&&!actionLabel
+  $('confirm').textContent=actionLabel||(risk?t('继续确认','Continue'):t('核对副本','Verify copies'))
+  $('cancel').textContent=(list.length||actionLabel)?t('取消','Cancel'):t('知道了','Close')
   $('cancel').onclick=()=>modal.close('cancel')
   $('confirm').onclick=()=>modal.close('confirmed')
   modal.returnValue=''
@@ -379,6 +426,7 @@ async function remove(list,{direct=false}={}) {
   })
   if(!done) return note(t('已取消，设备原件保留。','Cancelled. Originals kept.'))
   if(playlist.some(r=>list.some(deleted=>deleted.id===r.id))) closePlayer()
+  if(list.some(r=>r.id===preview?.fileId)) preview=null
   for(const row of list) proofs.delete(row.id)
   selected.clear()
   await load()
@@ -404,6 +452,14 @@ function closePlayer(){
   $('player').hidden=true
 }
 async function play(row,queue=[row],index=0) {
+  if(needsTransfer(row)&&row.ms>=60000) {
+    const proceed=await promptUser(t('先传输整条录音，再试听？','Transfer the entire recording first?'),
+      date(row.id)+' · '+duration(row.ms)+'\n\n'+
+      t('这条录音要通过蓝牙完整传到 Mac 临时内存，传完才能播放，不会自动导出。可以随时取消传输并留在当前列表。',
+        'The whole recording must arrive over Bluetooth before playback. It stays in memory, not your export folder. Cancel to stay in this list.'),
+      [],t('开始传输','Start transfer'))
+    if(!proceed) return
+  }
   closePlayer()
   playlist=queue
   position=index
@@ -417,14 +473,15 @@ async function play(row,queue=[row],index=0) {
     file=new Blob([bytes],{type:'audio/ogg; codecs=opus'})
     marks=row.marks
   }else{
-    const result=await read(row,t('读取试听音频','Loading preview'))
+    const result=await read(row,t('蓝牙传输中，传完后试听','Transferring for playback'))
+    preview=result
     file=result.ogg
     marks=result.marks
   }
   soundURL=URL.createObjectURL(file)
   audio.src=soundURL
   $('player').hidden=false
-  $('now').textContent=(queue.length>1?(index+1)+' / '+queue.length+'　':'')+(local?t('本机试听','Local'):t('设备试听','Recorder'))+'　'+date(row.id)
+  $('now').textContent=(queue.length>1?(index+1)+' / '+queue.length+'　':'')+(local?t('本机试听','Local'):t('临时试听','In memory'))+'　'+date(row.id)
   $('marks').replaceChildren()
   for(const ms of marks) {
     const b=document.createElement('button')
@@ -432,12 +489,18 @@ async function play(row,queue=[row],index=0) {
     b.onclick=()=>{audio.currentTime=ms/1000;audio.play().catch(()=>note(t('请点击播放键继续。','Press Play to continue.')))}
     $('marks').append(b)
   }
-  try {await audio.play();note(local?t('正在使用本机副本。','Playing the local copy.'):t('试听不会自动保存。','Preview only. No copy saved.'))}
+  try {await audio.play();note(local?t('正在使用本机副本。','Playing the local copy.'):t('整条录音已传至临时内存，未导出。现在导出这条无需重传。','In memory only. Export now without transferring again.'))}
   catch(e) {note(t('此系统暂时无法试听，请导出后用支持 Opus 的播放器打开。','Preview unavailable. Export and use an Opus player.'),true)}
 }
 $('closePlayer').onclick=closePlayer
 $('start').onclick=$('connect').onclick=()=>run(connect)
-$('disconnect').onclick=$('abort').onclick=()=>{reset();render();note(t('已断开。','Disconnected.'))}
+$('abort').onclick=()=>{
+  if(!activeRead||activeRead.signal.aborted) return
+  $('abort').disabled=true
+  note(t('正在取消本次任务…','Cancelling this task…'))
+  activeRead.abort()
+}
+$('disconnect').onclick=()=>{reset();render();note(t('已断开。','Disconnected.'))}
 $('refresh').onclick=()=>run(async()=>{
   selected.clear()
   if(online()) await client.refresh()
@@ -475,8 +538,8 @@ $('lang').onclick=()=>{closePlayer();translate(document.documentElement.lang!=='
 $('tips').onclick=()=>promptUser(t('如何连接安克录音豆？','Connect your D3200'),t(
   '1. 确认录音已结束。将录音豆放回有电的充电舱，再取出放在 Mac 旁。\n\n2. 断开飞书、旧网页和其他录音管理器，不用解绑设备。\n\n3. 点「连接录音豆」，允许蓝牙访问，选中自己的设备。','1. Stop recording. Place the recorder in its charged case, then take it out near your Mac.\n\n2. Disconnect other apps or tabs. Do not unbind the recorder.\n\n3. Click Connect recorder, allow Bluetooth access and select your D3200.'))
 $('help').onclick=()=>promptUser(t('自在豆 · 使用说明','FreeBean guide'),t(
-  '1. 结束录音，断开飞书和其他客户端。唤醒录音豆，点击连接。\n\n2. 连接后可直接试听。勾选多条后用「上一条」「下一条」逐条试听。只有导出时才需要选文件夹。标记可以点击跳转。设备上的长录音需要先读完才能试听。\n\n3. 移动会先导出，再核验并请你确认是否删除原件。「从豆中删除」也可删除未导出的录音，不会替你备份。\n\n4. 本地时间来自设备，换时区可能导致显示变化。自在豆不上传数据，请注意所选文件夹的云同步设置。\n\n非官方应用。感谢 Recording Bean Web、Soundcore 和 BeanPod 开源社区。',
-  '1. Stop recording, disconnect Feishu or other clients, then wake and connect your recorder.\n\n2. Browse first. Choose a destination when you click Export selected. Preview loads the entire file first. Click marks to seek.\n\n3. Move exports, verifies and asks you to confirm removal. Delete from device can permanently remove recordings without making a copy.\n\n4. Dates use local time. FreeBean never uploads audio. Check cloud sync settings for your folder.\n\nUnofficial app. Thanks to Recording Bean Web, Soundcore and BeanPod.'))
+  '1. 结束录音，断开飞书和其他客户端。唤醒录音豆，点击连接。\n\n2. 连接后可直接试听。勾选多条后用「上一条」「下一条」逐条试听。只有导出时才需要选文件夹。标记可以点击跳转。「传输后试听」先把整条录音传至临时内存，保留最近一条供回放和导出，断开时释放。「取消传输」停止当前任务和剩余队列，不主动断开蓝牙。\n\n3. 移动会先导出，再核验并请你确认是否删除原件。「从豆中删除」也可删除未导出的录音，不会替你备份。\n\n4. 本地时间来自设备，换时区可能导致显示变化。自在豆不上传数据，请注意所选文件夹的云同步设置。\n\n非官方应用。感谢 Recording Bean Web、Soundcore 和 BeanPod 开源社区。',
+  '1. Stop recording, disconnect Feishu or other clients, then wake and connect your recorder.\n\n2. Browse first. Choose a destination when you click Export selected. Load & play transfers the full file into memory. The last preview is reused until disconnect. Cancelling stops the batch without disconnecting. Click marks to seek.\n\n3. Move exports, verifies and asks you to confirm removal. Delete from device can permanently remove recordings without making a copy.\n\n4. Dates use local time. FreeBean never uploads audio. Check cloud sync settings for your folder.\n\nUnofficial app. Thanks to Recording Bean Web, Soundcore and BeanPod.'))
 window.addEventListener('pagehide',()=>{closePlayer();reset()})
 translate(!(window.initialLocale||navigator.language).toLowerCase().startsWith('zh'))
 run(load)

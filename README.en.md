@@ -8,7 +8,7 @@ Browse your Anker soundcore Work / Feishu AI recorder (D3200) over Bluetooth on 
 
 ![FreeBean showing a synthetic local library](docs/preview-en.png)
 
-*Sample data. Local alpha 0.1.0-alpha.3. There is no notarized public binary yet.*
+*Sample data. Local alpha 0.1.0-alpha.4. There is no notarized public binary yet.*
 
 ## Why we built it
 
@@ -24,7 +24,7 @@ Developers who shared their code and device observations made this possible. We 
 
 FreeBean needs no account. It does not upload audio, transcribe, or modify firmware. A cloud-synced destination can still sync files. Only use recordings you are authorized to manage.
 
-Select recordings, then choose **Listen**, **Export selected** or **Delete from device**. Listen lets you step through the selection. Direct deletion needs no folder and makes no backup. Removing recordings without a verified copy requires an extra risk acknowledgement and native confirmation.
+Select recordings, then choose **Load & play**, **Export selected** or **Delete from device**. Use Next and Previous to step through a selection. Load & play transfers the whole file into memory. Play local uses your Mac copy. Cancel transfer stops the batch and keeps the connection and selection. Direct deletion needs no folder and makes no backup. Removing recordings without a verified copy requires an extra risk acknowledgement and native confirmation.
 
 Each recording gets a folder with remuxed Ogg/Opus audio, JSON metadata and CSV mark offsets. Marks do not trim audio. Ordinary export keeps the original. **Move to Mac** and **Remove copies** verify audio, duration and marks, then ask for explicit confirmation. Device deletion is irreversible. Keep a second backup. After a disconnect, check the device list before attempting any further cleanup.
 
@@ -43,7 +43,7 @@ This installs an ad-hoc signed local build. No Python, Node, FFmpeg or backgroun
 
 ## Compatibility
 
-The standalone alpha.1 connected to Feishu firmware 04.92 and exported a short recording. Alpha.2 connected, listed and previewed a recording. Alpha.3 selection actions have passed simulated tests. Hardware deletion has not been tested. Other firmware, regions and uninitialized devices are unverified.
+The standalone alpha.1 connected to Feishu firmware 04.92 and exported a short recording. Alpha.2 connected, listed and previewed a recording. Alpha.4 has passed simulated cancellation and subsequent transfer tests. Device-side stopping and deletion still need live verification. Other firmware, regions and uninitialized devices are unverified.
 
 Bluetooth only, no resume. Preview loads an entire file and depends on WebKit Ogg/Opus support. Use an external Opus player if necessary. Single-file limit: 512 MiB. Large transfers can use considerable memory.
 

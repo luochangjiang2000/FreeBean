@@ -68,6 +68,7 @@
     <label class="search"><i data-icon="search"></i><input id="search" type="search"></label>
     <select id="order"><option value="newest"></option><option value="oldest"></option><option value="longest"></option><option value="shortest"></option></select>
   </section>
+  <p id="listenHint" hidden></p>
   <div class="table">
     <table><thead><tr><th class="check"><input id="all" type="checkbox"></th><th class="listen"></th><th id="date"></th><th id="duration"></th><th id="marksLabel"></th><th id="state"></th></tr></thead>
     <tbody id="files"></tbody></table>
@@ -82,7 +83,7 @@
     <button id="listen"></button><button class="primary" id="copy"></button><button id="move"></button>
     <button class="danger" id="remove"></button>
   </section>
-  <footer><div><output role="status" id="status"></output><progress id="progress" max="100" hidden></progress></div><button hidden id="abort"></button></footer>
+  <footer><div><div id="settling" hidden></div><output role="status" id="status"></output><progress id="progress" max="100" hidden></progress></div><button hidden id="abort"></button></footer>
 </main>
 <dialog id="modal" aria-labelledby="prompt"><h2 id="prompt"></h2><p id="reason"></p><div id="checklist"></div>
   <label id="risk" hidden><input id="ack" type="checkbox"><span id="warning"></span></label>

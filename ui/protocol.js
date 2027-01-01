@@ -51,6 +51,11 @@ export function encryptHandshake(publicKey) {
   return encodeCommand(0x2e, 0x01, publicKey)
 }
 
+// D3200 offline transfer only. The recorder's microphone and the BLE link stay untouched.
+export function stopFileExport() {
+  return encodeCommand(0x1a, 0xa9)
+}
+
 export function startFileExport(fileId, alreadyTransferred = 0) {
   const payload = new Uint8Array(9)
   payload.set(u32le(alreadyTransferred), 0)

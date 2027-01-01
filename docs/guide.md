@@ -8,6 +8,13 @@
 
 第一条先录 20 秒，说「开始」，中间双击两次做两处标记，最后说「结束」。停止录音，连接后先试听。勾选并点「导出所选」时，才会提示保存位置。取消后勾选仍在。未选位置时不显示导出状态，选好后会先比对目录里的文件。下次启动若已记住目录，可在「本机录音」浏览并点击「更改位置」。设备可能把非常接近的两次标记合并，测试时请隔几秒。
 
+## 为什么试听也要传输？
+
+- 「传输后试听」会通过蓝牙把整条录音读进 Mac 内存，完成后才开始播放，不会自动导出。一分钟及以上先提示录音时长，取消时不会开始传输。
+- 「本机播放」读导出目录里的副本。「再次播放」用最近一次完整试听的临时录音。同一连接内导出这一条无需重新传输。断开连接后释放临时录音。
+- 「取消传输」取消当前操作和本批剩余任务，保留已经导出的文件、当前列表和勾选，不主动断开蓝牙。程序发送停传请求，丢弃迟到的数据。等待设备停止发送时仍可浏览、本机播放；连续一秒未收到传输数据后恢复新的设备操作。未确认所有固件都会立即停止发送。
+- 「断开连接」才会主动退出设备。真实的信号中断仍需重新连接。
+
 ## 没找到录音豆？
 
 1. 在 Mac 的「系统设置 → 隐私与安全性 → 蓝牙」检查自在豆权限。新编译的本机签名版本可能再次请求授权。
@@ -37,7 +44,7 @@ FreeBean-1700000000/
 
 普通「导出」不删除设备文件。「移动」先导出，取消确认后两份都会保留。确认删除后程序逐条执行、逐条回读。如果中断或回读不一致，已删掉的无法恢复。重新连接查看设备列表，不要连续点删除。
 
-在「设备录音」里，勾选后可以用「试听所选」逐条切换。若确认不再需要，点「从豆中删除」，无需先导出。未核验副本的条目会单独标出，勾选风险提示后再次确认才会永久删除。中途取消不会替你导出或删除。
+在「设备录音」里，勾选后可以用「上一条」「下一条」逐条试听。若确认不再需要，点「从豆中删除」，无需先导出。未核验副本的条目会单独标出，勾选风险提示后再次确认才会永久删除。中途取消不会替你导出或删除。
 
 ## 已知范围 · Compatibility
 
@@ -48,6 +55,9 @@ FreeBean-1700000000/
 | macOS | Apple Silicon 本机启动、双语切换、合成音频校验 / Apple Silicon launch, locale switching, synthetic audio | 其他机器与系统版本 / Other Macs and OS versions |
 
 ## English quick reference
+
+- **Load & play** reads the whole recording over Bluetooth into memory before playback. Clips of one minute or more ask first. **Play local** uses a saved copy. The last complete preview can be replayed or exported without a second transfer until disconnection.
+- **Cancel transfer** cancels the current task and remaining queue, preserving selection and completed files. It requests a device stop without disconnecting. Late data is discarded. Local playback and browsing remain available while waiting for a one-second quiet interval. Actual stop behavior may vary by firmware.
 
 - Complete any manufacturer-required setup first. Stop recording, disconnect other apps, check macOS Bluetooth permission and wake the device. Do not unbind or reset for troubleshooting. Unsynced files can be lost.
 - Start with a disposable 20-second clip with two marks a few seconds apart. Connect and preview. Click Export selected and choose a dedicated directory per device, then disconnect and verify playback. Keep the app open and the Mac awake during transfer.

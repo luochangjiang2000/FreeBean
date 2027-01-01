@@ -16,6 +16,7 @@ import {
   checkedPage,
   deleteFile,
   startFileExport,
+  stopFileExport,
 } from './protocol.js'
 
 const initialState = {
@@ -28,6 +29,7 @@ const initialState = {
   logs: [],
   error: null,
   export: null,
+  stopping: false,
   recordStatus: 0,
 }
 
@@ -40,6 +42,10 @@ function friendlyBluetoothError(error, discoveryMode) {
   if (error?.name === 'SecurityError') return bleText('请在系统设置中允许自在豆使用蓝牙', 'Allow Bluetooth for FreeBean in System Settings.')
   if (error?.name === 'NetworkError') return bleText('无法建立蓝牙连接；请关闭飞书 App 或其他正在连接录音豆的程序后重试', 'Cannot connect. Disconnect Feishu or other clients and try again.')
   return (typeof error === 'string' ? error : error?.message) || bleText('蓝牙连接失败', 'Bluetooth connection failed.')
+}
+
+function cancelled() {
+  return new DOMException(bleText('本次传输已取消', 'Transfer cancelled.'), 'AbortError')
 }
 
 export class D3200BrowserClient {
@@ -56,10 +62,16 @@ export class D3200BrowserClient {
   #exportContext = null
   #generation = 0
   #busy = false
+  #quietTimer = null
+  #cancelledStream = false
+  #handshake = null
   #activeFile = false
   #unconfirmed = false
 
   async #exclusive(operation) {
+    if (this.#state.stopping) {
+      throw new Error(bleText('正在等待录音豆停止发送，请稍后再试', 'Waiting for the recorder to stop sending. Try again shortly.'))
+    }
     if (this.#busy) throw new Error(bleText('正在操作录音豆，请稍后再试', 'The recorder is busy. Try again in a moment.'))
     this.#busy = true
     try {
@@ -151,6 +163,9 @@ export class D3200BrowserClient {
 
   #clearConnection(reason = new Error(bleText('蓝牙连接断开', 'Bluetooth disconnected.'))) {
     this.#generation++
+    clearTimeout(this.#quietTimer)
+    this.#cancelledStream = false
+    this.#handshake = null
     this.#device?.removeEventListener('gattserverdisconnected', this.#onDisconnected)
     this.#notifyCharacteristic?.removeEventListener?.('characteristicvaluechanged', this.#onNotification)
     for (const w of this.#waiters) {
@@ -164,7 +179,15 @@ export class D3200BrowserClient {
     this.#notifyCharacteristic = null
     this.#device = null
     this.#crypto = new DeviceCrypto()
-    this.#update({ connected: false, connecting: false, recordStatus: 0, files: [], device: null, export: null })
+    this.#update({ connected: false, connecting: false, stopping: false, recordStatus: 0, files: [], device: null, export: null })
+  }
+
+  // A stop acknowledgement does not guarantee an empty BLE receive queue.
+  // Wait for quiet; never drop the connection just to interrupt a download.
+  #drain() {
+    clearTimeout(this.#quietTimer)
+    this.#quietTimer = setTimeout(() => this.#update({ stopping: false }), 1000)
+    if (!this.#state.stopping) this.#update({ stopping: true })
   }
 
   #onNotification = (event) => {
@@ -172,10 +195,23 @@ export class D3200BrowserClient {
     const value = event.target.value
     const fragment = new Uint8Array(value.buffer, value.byteOffset, value.byteLength)
     for (const packet of this.#packets.feed(fragment)) {
+      const transfer = (packet.cmdType === 0x1a || packet.cmdType === 0x1b) &&
+        [0x07, 0x08, 0x12, 0x0a].includes(packet.cmdId)
+      const handshake = packet.cmdType === 0x2e && packet.cmdId === 0x01
+      const ctx = this.#exportContext
+      const opening = this.#handshake
+      if (transfer && (!ctx || ctx.signal?.aborted)) {
+        if (this.#cancelledStream) this.#drain()
+        continue
+      }
+      if (handshake && !opening) continue
+      const current = () => server && server === this.#server &&
+        (!transfer || (ctx === this.#exportContext && !ctx.signal?.aborted)) &&
+        (!handshake || opening === this.#handshake)
       this.#notificationQueue = this.#notificationQueue
-        .then(() => server && server === this.#server && this.#handlePacket(packet))
+        .then(() => current() && this.#handlePacket(packet))
         .catch((error) => {
-          if (server !== this.#server) return
+          if (!current()) return
           this.#clearConnection(error)
           this.#update({ error: error.message })
           this.#log(error.message, 'error')
@@ -185,6 +221,8 @@ export class D3200BrowserClient {
 
   async #handlePacket(packet) {
     const server = this.#server
+    const context = this.#exportContext
+    const opening = this.#handshake
     if (packet.cmdType === 0x01 && packet.cmdId === 0x01) {
       if ((packet.status & 15) !== 1 || packet.payload.length < 3) throw new Error(bleText('设备信息读取失败', 'Cannot read device information.'))
       const device = parseDeviceInfo(packet.payload)
@@ -207,17 +245,18 @@ export class D3200BrowserClient {
       } else if (packet.cmdId === 0x07 && this.#exportContext) {
         if (this.#exportContext.hasHead) throw new Error(bleText('录音文件头重复', 'Duplicate recording header.'))
         const secret = await this.#crypto.prepareFile(packet.payload)
-        if (server !== this.#server || !this.#exportContext) return
+        if (server !== this.#server || context !== this.#exportContext || context.signal?.aborted) return
         if (secret?.fileId === this.#exportContext.fileId) {
           this.#exportContext.expected = secret.fileSize
           this.#exportContext.hasHead = true
         } else throw new Error(bleText('设备返回的录音编号不符，已停止', 'Unexpected recording ID. Transfer stopped.'))
       } else if ((packet.cmdId === 0x08 || packet.cmdId === 0x12) && this.#exportContext) {
         await this.#consumeSlices(packet.payload)
+        if (context !== this.#exportContext || context.signal?.aborted) return
       }
     } else if (packet.cmdType === 0x2e && packet.cmdId === 0x01) {
       const ok = await this.#crypto.completeHandshake(packet.payload)
-      if (server !== this.#server) return
+      if (server !== this.#server || opening !== this.#handshake) return
       if (!ok) throw new Error(bleText('ECDH 握手校验失败', 'Device handshake failed.'))
       this.#log(bleText('已建立本地解密会话', 'Local session ready.'))
     }
@@ -250,7 +289,7 @@ export class D3200BrowserClient {
       }
       if (payload[offset + 4] & 1) context.marks.push(index * 20)
       const frame = await this.#crypto.decryptChunk(context.fileId, sequence, payload.subarray(offset + 5, offset + 165))
-      if (!this.#server || this.#exportContext !== context) return
+      if (!this.#server || this.#exportContext !== context || context.signal?.aborted) return
       context.writer.append(frame)
       context.lastSeen = Date.now()
     }
@@ -261,7 +300,9 @@ export class D3200BrowserClient {
     }
   }
 
-  #request(bytes, predicate, timeoutMs, label) {
+  #request(bytes, predicate, timeoutMs, label, signal) {
+    if (signal?.aborted) return Promise.reject(cancelled())
+    let abort
     return new Promise((resolve, reject) => {
       const waiter = { predicate, resolve, reject, timer: null }
       waiter.timer = setTimeout(() => {
@@ -271,12 +312,30 @@ export class D3200BrowserClient {
         reject(error)
       }, timeoutMs)
       this.#waiters.add(waiter)
+      if (signal) {
+        abort = () => {
+          if (!this.#waiters.delete(waiter)) return
+          clearTimeout(waiter.timer)
+          this.#handshake = null
+          this.#drain()
+          if (this.#exportContext) {
+            this.#cancelledStream = true
+            const server = this.#server
+            this.#write(stopFileExport()).catch(() => {
+              if (server === this.#server)
+                this.#log(bleText('停传指令未送达，正在丢弃剩余数据', 'Stop request failed; discarding remaining packets.'), 'error')
+            })
+          }
+          reject(cancelled())
+        }
+        signal.addEventListener('abort', abort, {once:true})
+      }
       this.#write(bytes).catch(error => {
         clearTimeout(waiter.timer)
         this.#waiters.delete(waiter)
         reject(error)
       })
-    })
+    }).finally(() => { if (abort) signal.removeEventListener('abort', abort) })
   }
 
   async #write(bytes) {
@@ -321,9 +380,15 @@ export class D3200BrowserClient {
     return this.snapshot().files
   }
 
-  async #ensureCrypto() {
+  async #ensureCrypto(signal) {
     if (this.#crypto.hasSession) return
-    await this.#request(encryptHandshake(await this.#crypto.publicKey()), packet => packet.cmdType === 0x2e && packet.cmdId === 0x01, 12000, bleText('建立本地解密会话', 'Opening a local session'))
+    const server = this.#server
+    const key = await this.#crypto.publicKey()
+    if (server !== this.#server) throw new Error(bleText('蓝牙已断开','Bluetooth disconnected.'))
+    this.#handshake = {}
+    try {
+      await this.#request(encryptHandshake(key), packet => packet.cmdType === 0x2e && packet.cmdId === 0x01, 12000, bleText('建立本地解密会话', 'Opening a local session'), signal)
+    } finally { this.#handshake = null }
     if (!this.#crypto.hasSession) throw new Error(bleText('无法建立录音解密会话', 'Cannot open a local session.'))
   }
 
@@ -339,6 +404,7 @@ export class D3200BrowserClient {
       }
       const check = () => {
         const s = this.#state
+        if (s.stopping) throw new Error(bleText('上一条传输尚未停止，未删除', 'Transfer still active. Nothing deleted.'))
         if (this.#server !== server || !server.connected || s.device?.serialNumber !== serial ||
             s.files.find(f => f.fileId === fileId)?.sizeBytes !== expectedMs) {
           throw new Error(bleText('设备或所选文件发生变化，未删除', 'Device or selection changed. Nothing deleted.'))
@@ -371,19 +437,33 @@ export class D3200BrowserClient {
     })
   }
 
-  exportRecording(fileId) {
-    return this.#exclusive(() => this.#exportRecording(fileId))
+  exportRecording(fileId, {signal} = {}) {
+    return this.#exclusive(async () => {
+      if (signal?.aborted) throw cancelled()
+      try {
+        return await this.#exportRecording(fileId, signal)
+      } catch (error) {
+        if (error.name === 'AbortError') {
+          // An in-flight prepareFile/handshake may still settle on the old object.
+          this.#crypto = new DeviceCrypto()
+          this.#update({export:{fileId,status:'cancelled'}})
+        }
+        throw error
+      }
+    })
   }
 
-  async #exportRecording(fileId) {
+  async #exportRecording(fileId, signal) {
     if (this.#activeFile || this.#state.recordStatus) throw new Error(bleText('请先结束录音，再刷新列表', 'Stop recording and refresh the list.'))
     const file = this.#state.files.find((item) => item.fileId === fileId)
     if (!file) throw new Error(bleText('当前录音列表里没有这个文件，请先刷新', 'Recording not found. Refresh the list.'))
     if (file.sizeBytes % 20 !== 0) throw new Error(bleText('录音时长异常', 'Invalid recording duration.'))
-    await this.#ensureCrypto()
+    await this.#ensureCrypto(signal)
+    if (signal?.aborted) throw cancelled()
+    if (this.#state.stopping) throw new Error(bleText('录音豆还在发送上次的数据，请稍后再试', 'Previous recording is still arriving. Try again shortly.'))
     if (this.#state.recordStatus) throw new Error(bleText('请先停止录音', 'Stop recording first.'))
     const context = this.#exportContext = {
-      fileId, frames: file.sizeBytes / 20, writer: new OggOpusWriter(),
+      signal, fileId, frames: file.sizeBytes / 20, writer: new OggOpusWriter(),
       marks: [], hasHead: false, lastSeen: Date.now()
     }
     const watchdog = setInterval(() => {
@@ -392,7 +472,9 @@ export class D3200BrowserClient {
     }, 5000)
     this.#update({ export: { fileId, status: 'downloading', progress: 0, receivedBytes: 0, expectedBytes: context.frames * 160 } })
     try {
-      const end = await this.#request(startFileExport(fileId), packet => (packet.cmdType === 0x1a || packet.cmdType === 0x1b) && packet.cmdId === 0x0a, 7200000, bleText('导出录音', 'Exporting recording'))
+      this.#cancelledStream = false
+      const end = await this.#request(startFileExport(fileId), packet => (packet.cmdType === 0x1a || packet.cmdType === 0x1b) && packet.cmdId === 0x0a, 7200000, bleText('导出录音', 'Exporting recording'), signal)
+      if (signal?.aborted) throw cancelled()
       if (end.payload.length < 9 || end.payload[0] !== 0 ||
           new DataView(end.payload.buffer, end.payload.byteOffset).getUint32(5, true) !== fileId) {
         throw new Error(bleText('设备结束通知与录音不符，未保存', 'Completion message does not match the recording. Nothing saved.'))
@@ -412,9 +494,7 @@ export class D3200BrowserClient {
       this.#log(bleText('设备录音读取完成', 'Recording received.'))
       return result
     } catch (error) {
-      // No device-side cancel command. Close this session so late packets
-      // can never satisfy a later export or deletion request.
-      if (this.#server) this.#clearConnection(error)
+      if (error.name !== 'AbortError' && this.#server) this.#clearConnection(error)
       throw error
     } finally {
       clearInterval(watchdog)
