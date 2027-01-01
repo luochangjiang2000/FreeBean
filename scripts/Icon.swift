@@ -1,4 +1,4 @@
-// Render a lacquered jade recorder button and five waveform slots at each Dock size.
+// Render a silver and blue recorder button and five waveform slots at each Dock size.
 import AppKit
 
 func rgb(_ n: Int) -> NSColor {
@@ -17,23 +17,23 @@ func icon(_ size: Int) -> Data {
     s.shadowBlurRadius = 25
     s.shadowOffset = NSSize(width:0,height:-14)
     s.set()
-    rgb(0x072932).setFill()
+    rgb(0xE1E6EE).setFill()
     shape.fill()
     NSGraphicsContext.restoreGraphicsState()
-    NSGradient(starting:rgb(0x149A9D),ending:rgb(0x092535))!.draw(in:shape, angle:-65)
+    NSGradient(starting:rgb(0xFFFFFF),ending:rgb(0xD6E3FA))!.draw(in:shape, angle:-65)
     NSColor.white.withAlphaComponent(0.3).setStroke()
     shape.lineWidth = 4
     shape.stroke()
     let ring = NSBezierPath(ovalIn:NSRect(x:191,y:191,width:642,height:642))
-    NSGradient(starting:rgb(0x0F3842),ending:rgb(0x8AE8D8))!.draw(in:ring, angle:-70)
+    NSGradient(starting:rgb(0xC0D5FB),ending:rgb(0xFFFFFF))!.draw(in:ring, angle:-70)
     let disc = NSBezierPath(ovalIn:NSRect(x:204,y:204,width:616,height:616))
-    NSGradient(starting:rgb(0xFFFFFF),ending:rgb(0xADBFCE))!.draw(in:disc,angle:-80)
+    NSGradient(starting:rgb(0x409AFF),ending:rgb(0x0053CA))!.draw(in:disc,angle:-80)
     for (i,h) in [105,262,158,338,89].enumerated() {
         let mark = NSBezierPath(roundedRect:NSRect(x:512+(i-2)*92-28,y:512-h/2,width:56,height:h),xRadius:28,yRadius:28)
-        rgb(0x094457).setFill()
+        rgb(0xFFFFFF).setFill()
         mark.fill()
     }
-    rgb(0xFA6732).setFill()
+    rgb(0xFFCC80).setFill()
     NSBezierPath(ovalIn:NSRect(x:645,y:585,width:75,height:75)).fill()
     NSGraphicsContext.restoreGraphicsState()
     return b.representation(using:.png,properties:[:])!

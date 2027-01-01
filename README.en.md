@@ -8,7 +8,7 @@ Browse your Anker soundcore Work / Feishu AI recorder (D3200) over Bluetooth on 
 
 ![FreeBean showing a synthetic local library](docs/preview-en.png)
 
-*Sample data. Local alpha 0.1.0-alpha.4. There is no notarized public binary yet.*
+*Sample data. Local alpha 0.1.0-alpha.5. There is no notarized public binary yet.*
 
 ## Why we built it
 
@@ -24,7 +24,7 @@ Developers who shared their code and device observations made this possible. We 
 
 FreeBean needs no account. It does not upload audio, transcribe, or modify firmware. A cloud-synced destination can still sync files. Only use recordings you are authorized to manage.
 
-Select recordings, then choose **Load & play**, **Export selected** or **Delete from device**. Use Next and Previous to step through a selection. Load & play transfers the whole file into memory. Play local uses your Mac copy. Cancel transfer stops the batch and keeps the connection and selection. Direct deletion needs no folder and makes no backup. Removing recordings without a verified copy requires an extra risk acknowledgement and native confirmation.
+Click a row to toggle selection or Shift-click to select a range. Playback is independent. Filtering clears hidden selections. Select recordings, then choose **Load & play**, **Export selected** or **Delete from device**. Use Next and Previous to step through a selection. Load & play transfers the whole file into memory. Play local uses your Mac copy. Cancel transfer stops the batch and keeps the connection and selection. Direct deletion needs no folder and makes no backup. Removing recordings without a verified copy requires an extra risk acknowledgement and native confirmation.
 
 Each recording gets a folder with remuxed Ogg/Opus audio, JSON metadata and CSV mark offsets. Marks do not trim audio. Ordinary export keeps the original. **Move to Mac** and **Remove copies** verify audio, duration and marks, then ask for explicit confirmation. Device deletion is irreversible. Keep a second backup. After a disconnect, check the device list before attempting any further cleanup.
 

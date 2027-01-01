@@ -23,7 +23,7 @@ final class Preview: NSObject, WKNavigationDelegate {
             fixture = "window.freebean={call:async()=>({folder:'',records:[]})}"
         }
         config.userContentController.addUserScript(WKUserScript(source:fixture,injectionTime:.atDocumentStart,forMainFrameOnly:true))
-        view = WKWebView(frame: NSRect(x:0,y:0,width:1040,height:730),configuration:config)
+        view = WKWebView(frame: NSRect(x:0,y:0,width:language == "flow" ? 840 : 1040,height:language == "flow" ? 560 : 730),configuration:config)
         view.appearance = NSAppearance(named:.aqua)
         super.init()
         view.navigationDelegate=self
@@ -37,7 +37,7 @@ final class Preview: NSObject, WKNavigationDelegate {
                 switch result {
                 case .success(let ok):
                     guard ok as? Bool == true else {exit(1)}
-                    print("Connection-first flow, folder cancellation, reclassification and repeat export passed")
+                    print("Selection, keyboard, playback, transfer cancellation, filtering, export and recovery passed")
                     exit(0)
                 case .failure(let error): print(error as NSError); exit(1)
                 }
@@ -46,6 +46,7 @@ final class Preview: NSObject, WKNavigationDelegate {
         }
         view.evaluateJavaScript("""
           if(document.documentElement.lang!=='\(lang)') document.getElementById('lang').click();
+          document.querySelector('tbody tr:nth-child(2) strong')?.click();
           document.querySelectorAll('tbody tr').length===5 && !document.getElementById('connect').disabled &&
           document.documentElement.lang==='\(lang)' && !!crypto.subtle
         """) { value,err in

@@ -8,6 +8,13 @@
 
 第一条先录 20 秒，说「开始」，中间双击两次做两处标记，最后说「结束」。停止录音，连接后先试听。勾选并点「导出所选」时，才会提示保存位置。取消后勾选仍在。未选位置时不显示导出状态，选好后会先比对目录里的文件。下次启动若已记住目录，可在「本机录音」浏览并点击「更改位置」。设备可能把非常接近的两次标记合并，测试时请隔几秒。
 
+## 选中与浏览
+
+- 点一行中的时间、状态、标记或空白即可勾选，再点取消。按住 Shift 点击另一行可选中一段。播放键只控制播放。
+- ⌘F 搜索，⌘A 选择当前结果，Esc 取消勾选，⌘R 刷新。焦点在搜索框时，⌘A 只选文字。可用方向键在复选框间移动，空格切换选中。
+- 排序和刷新保留仍匹配的选择。搜索排除的条目不再勾选，切换列表会清空选择。本机录音可以在访达中定位，不能从这里删除电脑上的文件。
+- 切换到另一条需要传输的录音时，上一条仍可播放。取消传输会保留播放器和原位置。设备已断开时，重新连接后再试听。
+
 ## 为什么试听也要传输？
 
 - 「传输后试听」会通过蓝牙把整条录音读进 Mac 内存，完成后才开始播放，不会自动导出。一分钟及以上先提示录音时长，取消时不会开始传输。
@@ -55,6 +62,8 @@ FreeBean-1700000000/
 | macOS | Apple Silicon 本机启动、双语切换、合成音频校验 / Apple Silicon launch, locale switching, synthetic audio | 其他机器与系统版本 / Other Macs and OS versions |
 
 ## English quick reference
+
+- Click anywhere in a row except its playback button to toggle selection. Shift-click for a range. ⌘F searches, ⌘A selects visible results, Esc clears selection and ⌘R refreshes. Filtered-out rows are deselected. Use Show in Finder for local files.
 
 - **Load & play** reads the whole recording over Bluetooth into memory before playback. Clips of one minute or more ask first. **Play local** uses a saved copy. The last complete preview can be replayed or exported without a second transfer until disconnection.
 - **Cancel transfer** cancels the current task and remaining queue, preserving selection and completed files. It requests a device stop without disconnecting. Late data is discarded. Local playback and browsing remain available while waiting for a one-second quiet interval. Actual stop behavior may vary by firmware.

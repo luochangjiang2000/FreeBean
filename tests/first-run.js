@@ -43,6 +43,7 @@ let connected=false,stall=false,notifyState,stopping=false
 Object.assign(modules.d3200BrowserClient.D3200BrowserClient.prototype,{
   subscribe(fn){notifyState=fn},
   async connect(){connected=true},
+  async refresh(){return this.snapshot()},
   async deleteRecording(){deletes++},
   snapshot(){return {files,connected,stopping,device:{firmwareVersion:'mock'}}},
   disconnect(){connected=false},
@@ -57,25 +58,57 @@ Object.assign(modules.d3200BrowserClient.D3200BrowserClient.prototype,{
   }
 })
 await click('start')
-expect(!visible('state')&&!visible('move')&&visible('remove')&&visible('listen')&&!visible('choose')&&!visible('copyNew'),'premature status or action')
+expect(!visible('state')&&!visible('move')&&!visible('bar')&&!visible('choose')&&!visible('copyNew'),'premature status or action')
 expect(el('files').rows.length===3 && requests===0,'browse')
 expect(visible('listenHint')&&el('files').querySelector('button.remote'),'transfer cost must be visible before preview')
 files[2].sizeBytes=300000
 el('search').value='1700'
 el('search').dispatchEvent(new Event('input'))
-el('files').querySelector('button.remote').click()
+{
+  el('files').querySelector('button.remote svg path').dispatchEvent(new MouseEvent('click',{bubbles:true}))
+  expect(!el('files').querySelector('input:checked'),'play icon must not change selection')
+}
 expect(el('modal').open&&!visible('risk')&&visible('confirm')&&!reads,'long clip consent before transfer')
 await click('cancel')
 files[2].sizeBytes=200
 el('search').dispatchEvent(new Event('input'))
-const boxes=[...el('files').querySelectorAll('input')]
-boxes[1].click()
-boxes[2].click()
+const checked=()=>[...el('files').querySelectorAll('input:checked')].map(b=>b.closest('tr').dataset.id)
+const row=i=>el('files').rows[i]
+const tap=(element,shift=false)=>element.dispatchEvent(new MouseEvent('click',{bubbles:true,shiftKey:shift}))
+for (const item of [row(0),row(0).querySelector('strong'),row(0).querySelector('.sub'),row(0).cells[2],row(0).cells[3],row(0).cells[0],row(0).querySelector('input')]){
+  tap(item)
+  expect(checked().length===1&&visible('bar')&&visible('remove')&&visible('listen'),'row must toggle on once')
+  tap(item)
+  expect(checked().length===0&&!visible('bar'),'row must toggle off once')
+}
+tap(row(0))
+tap(row(2),true)
+expect(checked().length===3,'range selection')
+await click('clear')
+tap(row(1))
+tap(row(2).querySelector('input'))
+const ids=checked().sort().join()
+el('order').value='oldest'
+el('order').dispatchEvent(new Event('change'))
+expect(checked().sort().join()===ids,'sort must retain selection by id')
+await click('refresh')
+expect(checked().sort().join()===ids,'refresh lost selection')
+el('search').value=String(files[0].fileId)
+el('search').dispatchEvent(new Event('input'))
+expect(checked().length===1,'hidden selection is unsafe')
+el('search').value='1700'
+el('search').dispatchEvent(new Event('input'))
+el('order').value='newest'
+el('order').dispatchEvent(new Event('change'))
+tap(row(1))
+expect(checked().sort().join()===ids,'selection lost after filter')
 expect(requests===0&&reads===0&&saves===0&&deletes===0,'selecting must have no side effects')
 el('audio').play=async()=>{}
 stall=true
 el('listen').click()
 expect(visible('abort'),'cancel must be available')
+tap(row(0))
+expect(checked().sort().join()===ids,'selection changed while busy')
 await click('abort')
 expect(connected&&visible('disconnect')&&!visible('welcome')&&visible('settling'),'cancel preserves connection and device view')
 expect(el('search').value==='1700'&&el('files').querySelectorAll('input:checked').length===2,'keep query and selection')
@@ -86,9 +119,23 @@ stall=false
 expect(!visible('settling')&&!el('listen').disabled,'release after quiet')
 el('search').value=''
 el('search').dispatchEvent(new Event('input'))
-for(const box of [...el('files').querySelectorAll('input')].slice(1))box.click()
+expect(checked().sort().join()===ids,'selection lost when search cleared')
 await click('listen')
 expect(visible('next')&&reads===1,'selected preview')
+const before=checked().join()
+tap(row(1).querySelector('button svg'))
+await new Promise(resolve=>setTimeout(resolve,20))
+expect(checked().join()===before&&reads===1,'playback controls must not change selection or retransfer')
+expect(row(1).classList.contains('current'),'playing row')
+expect(document.documentElement.scrollWidth<=innerWidth&&el('bar').scrollWidth<=el('bar').clientWidth+1,'toolbar overflow')
+const oldURL=el('audio').src
+stall=true
+el('next').click()
+await click('abort')
+stopping=false
+notifyState({connected,stopping})
+stall=false
+expect(el('audio').src===oldURL&&visible('player')&&row(1).classList.contains('current'),'cancel should keep previous playback')
 await click('next')
 expect(reads===2&&visible('previous')&&el('next').disabled,'last preview')
 await click('previous')
@@ -110,6 +157,10 @@ expect(el('files').querySelectorAll('input:checked').length===2,'selection lost 
 await click('copy')
 expect(requests===2&&reads===0&&saves===1,'reuse preview and skip duplicate')
 expect(visible('choose')&&visible('state')&&document.querySelectorAll('.tag.imported').length===2,'stored state')
+tap(row(0))
+expect(!visible('copyNew')&&visible('copy'),'selected and bulk export should not compete')
+tap(row(0))
+expect(visible('copyNew'),'bulk should return')
 stall=true
 el('copyNew').click()
 expect(visible('abort'),'cancel batch')
@@ -122,4 +173,18 @@ await click('copyNew')
 expect(requests===2&&saves===2,'unexpected picker on second export')
 await click('disconnect')
 expect(!visible('start')&&visible('connect')&&el('files').rows.length===3,'returning user')
+tap(row(0).querySelector('.tag'))
+expect(checked().length===1&&visible('locate')&&!visible('remove')&&!visible('copy'),'local row actions')
+window.listShortcut('a')
+expect(checked().length===3,'select visible')
+document.dispatchEvent(new KeyboardEvent('keydown',{key:'Escape'}))
+expect(!checked().length,'clear shortcut')
+el('search').value='no results'
+el('search').dispatchEvent(new Event('input'))
+expect(visible('clearSearch')&&!visible('bar'),'empty results')
+await click('clearSearch')
+expect(el('files').rows.length===3,'clear search')
+current={folder:'',records:[],unavailable:true}
+await click('refresh')
+expect(visible('choose')&&!visible('start')&&visible('connect'),'repair missing folder offline')
 return true

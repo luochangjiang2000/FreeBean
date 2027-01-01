@@ -11,7 +11,7 @@ const icons={
   folder:'M3 6V4h6l2 3h10v12H3zM3 10h18',
   refresh:'M20 5v6h-6M4 19v-6h6M20 11a8 8 0 0 0-15-3m-1 5a8 8 0 0 0 15 3',
   help:'M21 12a9 9 0 1 1-18 0 9 9 0 1 1 18 0M9 9a3 3 0 1 1 4 3q-1 .4-1 2m0 3v.1',
-  play:'M7 4v16l12-8z',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
+  pause:'M8 5v14M16 5v14',play:'M7 4v16l12-8z',search:'M17 10a7 7 0 1 1-14 0 7 7 0 1 1 14 0m-2 5 6 6',
 }
 const icon=name=>'<svg viewBox="0 0 24 24" aria-hidden="true" fill="'+(name==='play'?'currentColor':'none')+'" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" stroke-linecap="round"><path d="'+icons[name]+'"/></svg>'
 for (const i of document.querySelectorAll('i[data-icon]')) i.innerHTML=icon(i.dataset.icon)
@@ -38,6 +38,63 @@ function listenLabel(row) {
   return t('传输后试听','Load & play')
 }
 const selected=new Set()
+let anchor=null
+const rowBoxes=()=>[...$('files').querySelectorAll('input[type=checkbox]')]
+function paintSelection() {
+  for(const [i,box] of rowBoxes().entries()) {
+    box.checked=selected.has(rows[i].id)
+    box.closest('tr').setAttribute('aria-selected',String(box.checked))
+  }
+  controls()
+}
+function selectRows(value) {
+  if(busy||$('modal').open) return
+  selected.clear()
+  anchor=null
+  if(value) for(const r of rows) selected.add(r.id)
+  paintSelection()
+}
+function toggleRow(index,range) {
+  if(busy||$('modal').open) return
+  const row=rows[index]
+  if(!row) return
+  const start=range?rows.findIndex(r=>r.id===anchor):-1
+  const check=!selected.has(row.id)
+  if(start>=0&&index!==start) {
+    for(const item of rows.slice(Math.min(start,index),Math.max(start,index)+1))
+      selected.add(item.id)
+  } else if(check) selected.add(row.id)
+  else selected.delete(row.id)
+  anchor=row.id
+  paintSelection()
+}
+function currentRow() {
+  const current=playlist[position]
+  for(const [index,tr] of [...$('files').rows].entries()) {
+    const row=rows[index]
+    const button=tr.querySelector('.source')
+    if(!row||!button) continue
+    const active=current?.id===row.id&&current.ms===row.ms&&!$('player').hidden
+    if(!active&&!tr.classList.contains('current')) continue
+    tr.classList.toggle('current',active)
+    const playing=active&&!audio.paused
+    const label=active?(playing?t('暂停','Pause'):audio.ended?t('重播','Replay'):t('继续播放','Resume')):listenLabel(row)
+    button.title=label+' '+date(row.id)
+    button.setAttribute('aria-label',button.title)
+    button.innerHTML='<i>'+icon(playing?'pause':!active&&needsTransfer(row)?'download':'play')+'</i>'
+    button.append(label)
+  }
+}
+for(const event of ['play','pause','ended']) audio.addEventListener(event,currentRow)
+async function playOrPause(row) {
+  const current=playlist[position]
+  if(!$('player').hidden&&row.id===current?.id&&row.ms===current.ms&&!audio.error){
+    if(audio.paused) await audio.play()
+    else audio.pause()
+    return
+  }
+  await play(row)
+}
 const proofs=new Map()
 const online=()=>!!client?.snapshot().connected
 const picked=()=>rows.filter(r=>selected.has(r.id))
@@ -63,6 +120,8 @@ function translate(english) {
   for (const b of nav) b.querySelector('b').textContent=words[b.dataset.tab]
   const keys={
     connect:t('连接录音豆','Connect recorder'),disconnect:t('断开连接','Disconnect'),
+    playLabel:t('播放','Playback'),clearSearch:t('清除搜索','Clear search'),
+    locate:t('在访达中显示','Show in Finder'),clear:t('取消选择','Deselect'),
     help:t('使用说明','Guide'),lang:t('English','中文'),refresh:t('刷新','Refresh'),
     copyNew:t('导出全部新录音','Export all new'),copy:t('导出所选','Export selected'),
     listen:t('试听所选','Listen'),previous:t('上一条','Previous'),next:t('下一条','Next'),
@@ -74,39 +133,65 @@ function translate(english) {
     start:t('连接录音豆','Connect recorder'),tips:t('如何连接？','How do I connect?')
   }
   for(const [id,label] of Object.entries(keys)) ($(id).querySelector('b')||$(id)).textContent=label
-  $('search').placeholder=t('搜索日期或录音编号','Search by date or recording ID')
+  $('search').placeholder=t('搜索日期、时间或编号','Date, time or ID')
+  $('search').setAttribute('aria-label',$('search').placeholder)
+  $('search').title=t('搜索','Search')+' (⌘F)'
+  $('refresh').title=t('刷新','Refresh')+' (⌘R)'
+  $('clear').title=t('取消选择','Deselect')+' (Esc)'
   $('order').setAttribute('aria-label',t('排序','Sort'))
   $('all').setAttribute('aria-label',t('选择当前列表','Select visible rows'))
   $('closePlayer').setAttribute('aria-label',t('关闭播放器','Close player'))
   const opts=[t('最新在前','Newest first'),t('最早在前','Oldest first'),t('最长在前','Longest first'),t('最短在前','Shortest first')]
   ;[...$('order').options].forEach((o,i)=>o.textContent=opts[i])
   call('language',{lang:english?'en':'zh'}).catch(e=>note(String(e),true))
-  note(t('无需注册 · 本地运行 · 免费开源','No account · Runs locally · Free and open source'))
+  note(t('本机处理，无需账号，不上传录音。','On your Mac. No account or uploads.'))
 }
 function setTab(key) {
   tab=key
+  anchor=null
   selected.clear()
   $('search').value=''
   table.scrollTop=0
 }
 function controls() {
   const active=online(), chosen=picked(), clean=tab==='clean'
-  $('bar').hidden=tab==='local'||!active
-  $('selected').textContent=t('已选 '+chosen.length+' 条',chosen.length+' selected')
-  $('copy').hidden=clean
-  $('copy').disabled=busy||stopping||!chosen.some(r=>r.stage==='new'||r.stage==='device')||chosen.some(r=>r.stage==='error')
-  $('move').disabled=busy||stopping||!folder||!chosen.length||chosen.some(r=>r.stage==='error')
-  $('listen').textContent=chosen.length?listenLabel(chosen[0]):t('试听所选','Listen')
-  $('listen').disabled=busy||!chosen.length||(stopping&&needsTransfer(chosen[0]))||chosen.some(r=>r.stage==='error')
+  const local=tab==='local', invalid=chosen.some(r=>r.stage==='error')
+  const fresh=chosen.filter(r=>['device','new'].includes(r.stage))
+  $('bar').hidden=!chosen.length||(!local&&!active)
+  $('selectionHint').hidden=!(chosen.length&&invalid)
+  $('selectionHint').textContent=t('选中项包含异常文件，请先取消勾选或在文件夹里检查。','Deselect damaged items or check them in the export folder.')
+  $('selected').textContent=t('已选 '+chosen.length+' 条',chosen.length+' selected')+' · '+duration(chosen.reduce((n,r)=>n+r.ms,0))
+  $('clear').disabled=busy
+  $('copyNew').hidden=!!chosen.length||!folder||local||clean||!!$('search').value.trim()||!Number($('copyNew').dataset.count)
+  $('copy').hidden=clean||local||!fresh.length
+  $('copy').disabled=busy||stopping||invalid
+  $('copy').textContent=fresh.length<chosen.length?t('导出新录音 ('+fresh.length+')','Export new ('+fresh.length+')'):t('导出所选','Export selected')
+  $('locate').hidden=!local
+  $('locate').disabled=busy||invalid
+  $('move').disabled=busy||stopping||invalid
+  $('move').hidden=local||clean||!folder||!fresh.length||fresh.length!==chosen.length
+  $('listen').textContent=chosen.length>1?t('逐条试听','Play selection'):chosen.length?listenLabel(chosen[0]):t('试听所选','Listen')
+  if(chosen.length===1&&!$('player').hidden&&playlist[position]?.id===chosen[0].id)
+    $('listen').textContent=t('从头播放','Restart')
+  $('listen').disabled=busy||!chosen.length||(stopping&&needsTransfer(chosen[0]))||invalid
+  $('remove').hidden=local
   $('previous').hidden=$('next').hidden=playlist.length<2
+  for(const [id,i,zh,en] of [['previous',position-1,'上一条','Previous'],['next',position+1,'下一条','Next']]){
+    const remote=playlist[i]&&needsTransfer(playlist[i])
+    $(id).textContent=t(zh,en)+(remote?t(' · 需传输',' · transfer'):'')
+  }
   $('previous').disabled=busy||position===0||(stopping&&needsTransfer(playlist[position-1]))
   $('next').disabled=busy||position>=playlist.length-1||(stopping&&needsTransfer(playlist[position+1]))
   $('remove').textContent=clean?t('清理设备副本','Remove copies'):t('从豆中删除','Delete from device')
-  $('move').hidden=clean||!folder
   $('remove').disabled=busy||stopping||!chosen.length||chosen.some(r=>r.stage==='error'||(clean&&r.stage!=='imported'))
   $('all').checked=chosen.length>0&&chosen.length===rows.length
   $('all').indeterminate=chosen.length>0&&chosen.length<rows.length
+  $('allLabel').textContent=$('all').checked?t('取消全选','Deselect all'):$('search').value.trim()?t('全选结果','Select results'):t('全选','Select all')
   $('all').disabled=busy||!rows.length
+  $('clearSearch').disabled=busy
+  $('refresh').setAttribute('aria-label',$('refresh').title)
+  $('files').closest('table').setAttribute('aria-busy',String(busy))
+  for(const tr of $('files').rows) tr.classList.toggle('locked',busy)
   for(const id of ['refresh','connect','disconnect','search','order','help','choose','start','lang','tips']) $(id).disabled=busy
   $('refresh').disabled=busy||stopping
   $('reveal').disabled=busy||!folder
@@ -117,10 +202,14 @@ function showDevice({connected,device:d}) {
   $('connect').hidden=!!connected
   $('disconnect').hidden=$('metrics').hidden=!connected
   $('led').classList.toggle('on',!!connected)
+  $('device').classList.toggle('online',!!connected)
   $('device').textContent=connected?t('已连接','Connected')+' · '+(d?.firmwareVersion||'D3200'):'D3200 · '+t('未连接','Offline')
   if(!connected||!d) return
   const pct=n=>Number.isFinite(n)?n+'%':'—'
-  $('battery').textContent=t('录音豆 ','Mic ')+pct(d.battery)+'　'+t('充电舱 ','Case ')+pct(d.boxBattery)
+  const battery=document.createElement('span'),box=document.createElement('span')
+  battery.textContent=t('录音豆 ','Mic ')+pct(d.battery)
+  box.textContent=t('充电舱 ','Case ')+pct(d.boxBattery)
+  $('battery').replaceChildren(battery,box)
   const {totalMemoryKb:size,freeMemoryKb:free}=d
   $('space').hidden=!(size>0&&free>=0&&free<=size)
   if(!$('space').hidden) $('space').value=100*(size-free)/size
@@ -143,10 +232,15 @@ function render() {
     b.querySelector('span').textContent=key==='local'||state.connected?groups[key].length:''
   }
   const query=$('search').value.trim().toLowerCase()
+  const previous=new Map(rows.map(r=>[r.id,r.ms]))
   rows=groups[tab].filter(r=>[r.id,date(r.id),r.name].join(' ').toLowerCase().includes(query))
   rows.sort(({newest:(a,b)=>b.id-a.id,oldest:(a,b)=>a.id-b.id,longest:(a,b)=>b.ms-a.ms,shortest:(a,b)=>a.ms-b.ms})[$('order').value])
+  // A hidden or changed recording must never be included in a batch.
+  const retained=new Set(rows.filter(r=>previous.get(r.id)===r.ms).map(r=>r.id))
+  for(const id of selected) if(!retained.has(id)) selected.delete(id)
+  if(!retained.has(anchor)) anchor=null
   const local=tab==='local'
-  const welcome=!state.connected&&!folder
+  const welcome=!state.connected&&!folder&&!unavailable
   document.body.classList.toggle('first',welcome)
   if(welcome) $('hero').append(recorder)
   else hardware.prepend(recorder)
@@ -156,35 +250,77 @@ function render() {
   $('welcome').hidden=!welcome
   table.hidden=tools.hidden=welcome
   $('refresh').hidden=welcome
-  document.querySelector('.destination').hidden=!folder
+  document.querySelector('.destination').hidden=!folder&&!unavailable
   const shortPath=folder.length>46?'…/'+folder.split('/').slice(-2).join('/'):folder
-  $('reveal').querySelector('b').textContent=shortPath||t('还没有选择导出位置','No export folder selected')
-  $('reveal').title=folder
+  $('reveal').querySelector('b').textContent=shortPath||t('原文件夹不可用','Folder unavailable')
+  $('reveal').title=t('在访达中打开 ','Open in Finder ')+folder
   $('choose').textContent=folder?t('更改位置','Change folder'):t('选择文件夹','Choose folder')
-  $('copyNew').hidden=!folder||local||tab==='clean'||!!query
+  $('copyNew').dataset.count=groups.new.length
+  $('copyNew').textContent=t('导出全部新录音','Export all new')+' ('+groups.new.length+')'
   $('copyNew').disabled=busy||stopping||!groups.new.length||!folder
-  $('copyNew').onclick=()=>run(()=>copy(groups.new))
+  $('copyNew').onclick=()=>run(async()=>{
+    if(selected.size||$('search').value.trim()) return
+    const ms=groups.new.reduce((n,r)=>n+r.ms,0)
+    if(groups.new.length>1||ms>=60000) {
+      const proceed=await promptUser(t('导出全部新录音？','Export all new recordings?'),
+        total(groups.new.length)+' · '+duration(ms)+'\n'+folder+'\n\n'+t('蓝牙传输可能需要较长时间，设备原件保留。','Bluetooth transfers may take a while. Originals stay on the recorder.'),[],t('开始导出','Export'))
+      if(!proceed) return
+    }
+    await copy(groups.new)
+  })
   $('empty').hidden=!!rows.length
+  $('clearSearch').hidden=!!rows.length||!query
   $('empty').textContent=groups[tab].length?t('没有匹配的录音。','No matching recordings.'):({
-    local:t('这个文件夹里还没有自在豆录音。请连接录音豆，再导出一条。','No FreeBean exports here yet. Connect your recorder to get started.'),
+    local:unavailable?t('点击上方的「选择文件夹」重新定位录音。','Choose a folder above to find your recordings.'):t('这个文件夹里还没有自在豆录音。请连接录音豆，再导出一条。','No FreeBean exports here yet. Connect your recorder to get started.'),
     device:t('没有已完成的录音。','No finished recordings.'),new:t('没有待导出的录音。','No new recordings.'),
     clean:t('未找到匹配的本机副本。','No matching local copies.')
   })[tab]
   $('listenHint').hidden=local||!rows.some(r=>r.stage!=='error'&&needsTransfer(r))
   $('listenHint').textContent=t('「传输后试听」会先用蓝牙把整条录音传到 Mac 临时内存，不会保存到文件夹。长录音等待较久。','Load & play transfers the entire recording over Bluetooth to temporary memory. It does not save a file. Long recordings may take time.')
-  $('all').hidden=local
+  $('all').hidden=false
   const scroll=table.scrollTop
   $('files').replaceChildren()
-  for(const row of rows) {
+  for(const [index,row] of rows.entries()) {
     const tr=$('files').insertRow()
-    const check=tr.insertCell()
-    if(!local) {
-      const box=document.createElement('input')
-      box.type='checkbox'
-      box.checked=selected.has(row.id)
-      box.setAttribute('aria-label',t('选择 ','Select ')+date(row.id))
-      box.onchange=()=>{box.checked?selected.add(row.id):selected.delete(row.id);controls()}
-      check.append(box)
+    tr.dataset.id=row.id
+    const box=document.createElement('input')
+    box.type='checkbox'
+    box.setAttribute('aria-label',t('选择 ','Select ')+date(row.id))
+    box.onclick=e=>toggleRow(index,e.shiftKey)
+    tr.insertCell().append(box)
+    tr.onclick=e=>{
+      if(busy||e.target.closest('button,input,a,label,select,audio')) return
+      toggleRow(index,e.shiftKey)
+    }
+    box.onkeydown=e=>{
+      if(!['ArrowDown','ArrowUp'].includes(e.key)) return
+      e.preventDefault()
+      const next=index+(e.key==='ArrowDown'?1:-1)
+      const dest=rowBoxes()[next]
+      if(!dest) return
+      if(e.shiftKey) {anchor??=row.id;toggleRow(next,true)}
+      dest.focus()
+    }
+    const info=tr.insertCell()
+    const title=document.createElement('strong')
+    const [day,time]=date(row.id).split(' ')
+    title.textContent=time||day
+    const detail=document.createElement('div')
+    detail.className='sub'
+    detail.textContent=day
+    info.title=(row.name||'D3200 · '+row.id)
+    info.append(title,detail)
+    tr.insertCell().textContent=row.ms?duration(row.ms):'—'
+    const count=row.marks??(tempFor(row)?preview.marks:null)
+    const mark=tr.insertCell()
+    mark.textContent=count?.length??'—'
+    if(!count)mark.title=t('传输后可查看标记','Marks become available after transfer')
+    if(folder) {
+      const tag=document.createElement('span')
+      tag.className='tag '+row.stage
+      tag.textContent=words[row.stage]
+      if(row.stage==='error') tag.title=t('请核实本机音频和标记文件','Check local audio and sidecars')
+      tr.insertCell().append(tag)
     }
     const listen=tr.insertCell()
     if(row.stage!=='error') {
@@ -195,27 +331,13 @@ function render() {
       button.setAttribute('aria-label',button.title)
       button.innerHTML='<i>'+icon(needsTransfer(row)?'download':'play')+'</i>'
       button.append(label)
-      button.onclick=()=>run(()=>play(row))
+      button.onclick=()=>run(()=>playOrPause(row))
       listen.append(button)
     }
-    const info=tr.insertCell()
-    const title=document.createElement('strong')
-    title.textContent=date(row.id)
-    const detail=document.createElement('div')
-    detail.className='sub'
-    detail.textContent='D3200 · '+row.id
-    info.append(title,detail)
-    tr.insertCell().textContent=row.ms?duration(row.ms):'—'
-    tr.insertCell().textContent=row.marks?.length??'—'
-    if(!folder) continue
-    const tag=document.createElement('span')
-    tag.className='tag '+row.stage
-    tag.textContent=words[row.stage]
-    if(row.stage==='error') tag.title=t('请核实本机音频和标记文件','Check local audio and sidecars')
-    tr.insertCell().append(tag)
   }
+  currentRow()
+  paintSelection()
   table.scrollTop=scroll
-  controls()
 }
 async function load(op='list',args) {
   try {
@@ -298,7 +420,7 @@ async function connect() {
   await load()
   guard()
   setTab('device')
-  if(!unavailable) note(t('勾选后选择操作。试听不等于导出。','Select recordings to manage them. Preview does not export a file.'))
+  if(!unavailable) note(t('点击整行选择，再点取消。按住 Shift 可连续选择。','Click a row to toggle selection. Shift-click to select a range.'))
 }
 async function read(row,label) {
   guard()
@@ -450,6 +572,7 @@ function closePlayer(){
   if(soundURL) URL.revokeObjectURL(soundURL)
   soundURL=null
   $('player').hidden=true
+  currentRow()
 }
 async function play(row,queue=[row],index=0) {
   if(needsTransfer(row)&&row.ms>=60000) {
@@ -460,9 +583,6 @@ async function play(row,queue=[row],index=0) {
       [],t('开始传输','Start transfer'))
     if(!proceed) return
   }
-  closePlayer()
-  playlist=queue
-  position=index
   const local=row.stage==='imported'
   let file,marks
   if(local){
@@ -478,6 +598,9 @@ async function play(row,queue=[row],index=0) {
     file=result.ogg
     marks=result.marks
   }
+  closePlayer()
+  playlist=queue
+  position=index
   soundURL=URL.createObjectURL(file)
   audio.src=soundURL
   $('player').hidden=false
@@ -502,10 +625,9 @@ $('abort').onclick=()=>{
 }
 $('disconnect').onclick=()=>{reset();render();note(t('已断开。','Disconnected.'))}
 $('refresh').onclick=()=>run(async()=>{
-  selected.clear()
   if(online()) await client.refresh()
   await load()
-  note(t('列表已刷新。','List refreshed.'))
+  if(!unavailable) note(t('列表已刷新。','List refreshed.'))
 })
 $('copy').onclick=()=>run(()=>copy(picked()))
 $('move').onclick=()=>run(()=>move(picked()))
@@ -520,13 +642,38 @@ for(const [button,delta] of [['previous',-1],['next',1]]) {
     if(playlist[index]) return play(playlist[index],playlist,index)
   })
 }
-$('all').onchange=()=>{
-  selected.clear()
-  if($('all').checked) for(const r of rows) selected.add(r.id)
+$('all').onchange=()=>selectRows($('all').checked)
+$('clear').onclick=()=>selectRows(false)
+$('locate').onclick=()=>run(()=>call('locate',{ids:picked().map(r=>r.id)}))
+for(const b of nav) b.onclick=()=>{
+  if(tab===b.dataset.tab) return
+  setTab(b.dataset.tab)
   render()
 }
-for(const b of nav) b.onclick=()=>{setTab(b.dataset.tab);render()}
-for(const id of ['order','search']) $(id).oninput=()=>{selected.clear();render()}
+$('order').onchange=()=>{anchor=null;render()}
+$('search').oninput=()=>{
+  const before=selected.size
+  anchor=null
+  table.scrollTop=0
+  render()
+  if(before>selected.size) note(t('已取消隐藏录音的勾选，操作只针对当前结果。','Hidden rows deselected. Only visible results are affected.'))
+}
+$('clearSearch').onclick=()=>{$('search').value='';$('search').oninput();$('search').focus()}
+window.listShortcut=key=>{
+  if(busy||$('modal').open||$('welcome').hidden===false) return
+  if(key==='f'||(key==='a'&&document.activeElement===$('search'))){
+    $('search').focus()
+    $('search').select()
+  } else if(key==='a') selectRows(true)
+  else if(key==='r') $('refresh').click()
+}
+document.addEventListener('keydown',e=>{
+  if(e.isComposing||busy||$('modal').open) return
+  if(e.key==='Escape'){
+    if(document.activeElement===$('search')&&$('search').value) return
+    selectRows(false)
+  }
+})
 $('reveal').onclick=()=>run(()=>call('reveal'))
 $('choose').onclick=()=>run(async()=>{
   if(!await load('choose')) return
@@ -538,8 +685,8 @@ $('lang').onclick=()=>{closePlayer();translate(document.documentElement.lang!=='
 $('tips').onclick=()=>promptUser(t('如何连接安克录音豆？','Connect your D3200'),t(
   '1. 确认录音已结束。将录音豆放回有电的充电舱，再取出放在 Mac 旁。\n\n2. 断开飞书、旧网页和其他录音管理器，不用解绑设备。\n\n3. 点「连接录音豆」，允许蓝牙访问，选中自己的设备。','1. Stop recording. Place the recorder in its charged case, then take it out near your Mac.\n\n2. Disconnect other apps or tabs. Do not unbind the recorder.\n\n3. Click Connect recorder, allow Bluetooth access and select your D3200.'))
 $('help').onclick=()=>promptUser(t('自在豆 · 使用说明','FreeBean guide'),t(
-  '1. 结束录音，断开飞书和其他客户端。唤醒录音豆，点击连接。\n\n2. 连接后可直接试听。勾选多条后用「上一条」「下一条」逐条试听。只有导出时才需要选文件夹。标记可以点击跳转。「传输后试听」先把整条录音传至临时内存，保留最近一条供回放和导出，断开时释放。「取消传输」停止当前任务和剩余队列，不主动断开蓝牙。\n\n3. 移动会先导出，再核验并请你确认是否删除原件。「从豆中删除」也可删除未导出的录音，不会替你备份。\n\n4. 本地时间来自设备，换时区可能导致显示变化。自在豆不上传数据，请注意所选文件夹的云同步设置。\n\n非官方应用。感谢 Recording Bean Web、Soundcore 和 BeanPod 开源社区。',
-  '1. Stop recording, disconnect Feishu or other clients, then wake and connect your recorder.\n\n2. Browse first. Choose a destination when you click Export selected. Load & play transfers the full file into memory. The last preview is reused until disconnect. Cancelling stops the batch without disconnecting. Click marks to seek.\n\n3. Move exports, verifies and asks you to confirm removal. Delete from device can permanently remove recordings without making a copy.\n\n4. Dates use local time. FreeBean never uploads audio. Check cloud sync settings for your folder.\n\nUnofficial app. Thanks to Recording Bean Web, Soundcore and BeanPod.'))
+  '1. 结束录音，断开飞书和其他客户端。唤醒录音豆，点击连接。点整行选中或取消，Shift 连选。⌘A 全选当前结果，Esc 取消，⌘F 搜索，⌘R 刷新。\n\n2. 连接后可直接试听。勾选多条后用「上一条」「下一条」逐条试听。只有导出时才需要选文件夹。标记可以点击跳转。「传输后试听」先把整条录音传至临时内存，保留最近一条供回放和导出，断开时释放。「取消传输」停止当前任务和剩余队列，不主动断开蓝牙。\n\n3. 移动会先导出，再核验并请你确认是否删除原件。「从豆中删除」也可删除未导出的录音，不会替你备份。\n\n4. 本地时间来自设备，换时区可能导致显示变化。自在豆不上传数据，请注意所选文件夹的云同步设置。\n\n非官方应用。感谢 Recording Bean Web、Soundcore 和 BeanPod 开源社区。',
+  '1. Stop recording, disconnect Feishu or other clients, then wake and connect your recorder. Click rows to toggle, Shift-click for a range. ⌘A selects results, Esc clears selection, ⌘F searches, ⌘R refreshes.\n\n2. Browse first. Choose a destination when you click Export selected. Load & play transfers the full file into memory. The last preview is reused until disconnect. Cancelling stops the batch without disconnecting. Click marks to seek.\n\n3. Move exports, verifies and asks you to confirm removal. Delete from device can permanently remove recordings without making a copy.\n\n4. Dates use local time. FreeBean never uploads audio. Check cloud sync settings for your folder.\n\nUnofficial app. Thanks to Recording Bean Web, Soundcore and BeanPod.'))
 window.addEventListener('pagehide',()=>{closePlayer();reset()})
 translate(!(window.initialLocale||navigator.language).toLowerCase().startsWith('zh'))
 run(load)

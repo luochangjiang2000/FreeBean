@@ -9,14 +9,14 @@
 </head>
 <body class="first">
 <aside>
-  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#def9f7"/><path d="M6 13v4m4.5-8v12m4.5-9v6m4.5-11v16m4.5-10v4" stroke="#0c4951" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="9.5" r="1.7" fill="#f67d49"/></svg>FreeBean <small>自在豆</small></div>
+  <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#087aff"/><path d="M6 13v4m4.5-8v12m4.5-9v6m4.5-11v16m4.5-10v4" stroke="white" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="9.5" r="1.7" fill="#ffce83"/></svg>FreeBean <small>自在豆</small></div>
   <section class="hardware">
     <svg viewBox="0 0 200 144" class="recorder" role="img" aria-label="D3200">
       <defs>
         <linearGradient id="steel"><stop stop-color="#8793a1"/><stop offset=".08" stop-color="#c1c6cc"/><stop offset=".35" stop-color="#7b8590"/><stop offset=".58" stop-color="#a3abb6"/><stop offset=".81" stop-color="#e5e7e8"/><stop offset=".96" stop-color="#979faa"/><stop offset="1" stop-color="#e0e3ea"/></linearGradient>
         <linearGradient id="bevel" x2=".5" y2="1"><stop stop-color="#fff"/><stop offset=".6" stop-color="#b7bec7"/><stop offset=".88" stop-color="#f7f9fb"/><stop offset="1" stop-color="#89939e"/></linearGradient>
         <radialGradient id="face" cx=".24" cy=".06" r="1"><stop stop-color="#fbfcff"/><stop offset=".58" stop-color="#c6cbd2"/><stop offset=".87" stop-color="#e9edf2"/><stop offset=".97" stop-color="#fafbfd"/><stop offset="1" stop-color="#d9dee5"/></radialGradient>
-        <radialGradient id="shade"><stop stop-color="#021b27" stop-opacity=".7"/><stop offset="1" stop-color="#021b27" stop-opacity="0"/></radialGradient>
+        <radialGradient id="shade"><stop stop-color="#021b27" stop-opacity=".22"/><stop offset="1" stop-color="#021b27" stop-opacity="0"/></radialGradient>
         <pattern id="mesh" width="2.5" height="2.5" patternUnits="userSpaceOnUse"><circle cx="1.2" cy="1.2" r=".9" fill="#222938"/></pattern>
         <g id="mic"><rect x="-10" y="-3" width="20" height="6" rx="3" fill="#a4aeb9" stroke="#fff" stroke-width=".75"/><rect x="-9.5" y="-2.8" width="19" height="5.3" rx="2.6" fill="url(#mesh)"/></g>
       </defs>
@@ -39,7 +39,7 @@
     <button id="disconnect" hidden></button>
     <div id="metrics" hidden><div id="battery"></div><progress id="space" max="100"></progress><div id="capacity"></div></div>
   </section>
-  <nav>
+  <nav aria-label="FreeBean">
     <button data-tab="device"><i data-icon="disc"></i><b></b><span></span></button>
     <button data-tab="new"><i data-icon="download"></i><b></b><span></span></button>
     <button data-tab="clean"><i data-icon="check"></i><b></b><span></span></button>
@@ -65,22 +65,24 @@
     </div>
   </div>
   <section class="tools">
+    <label class="selectAll"><input id="all" type="checkbox"><span id="allLabel"></span></label>
     <label class="search"><i data-icon="search"></i><input id="search" type="search"></label>
     <select id="order"><option value="newest"></option><option value="oldest"></option><option value="longest"></option><option value="shortest"></option></select>
   </section>
   <p id="listenHint" hidden></p>
   <div class="table">
-    <table><thead><tr><th class="check"><input id="all" type="checkbox"></th><th class="listen"></th><th id="date"></th><th id="duration"></th><th id="marksLabel"></th><th id="state"></th></tr></thead>
+    <table><thead><tr><th class="check"></th><th id="date"></th><th id="duration"></th><th id="marksLabel"></th><th id="state"></th><th class="listen" id="playLabel"></th></tr></thead>
     <tbody id="files"></tbody></table>
-    <div class="empty" id="empty" hidden></div>
+    <div class="empty" id="empty" hidden></div><button id="clearSearch" hidden></button>
   </div>
   <section id="player" hidden>
     <div class="line"><strong id="now"></strong><button id="previous"></button><button id="next"></button><button id="closePlayer">×</button></div>
     <audio id="audio" controls preload="metadata"></audio><div id="marks"></div>
   </section>
   <section class="bar" id="bar" hidden>
-    <span id="selected"></span>
-    <button id="listen"></button><button class="primary" id="copy"></button><button id="move"></button>
+    <span id="selectionHint" class="warn" hidden></span>
+    <div id="selection"><span id="selected" role="status"></span><button id="clear"></button></div>
+    <button id="listen"></button><button id="locate"></button><button id="move"></button><button class="primary" id="copy"></button>
     <button class="danger" id="remove"></button>
   </section>
   <footer><div><div id="settling" hidden></div><output role="status" id="status"></output><progress id="progress" max="100" hidden></progress></div><button hidden id="abort"></button></footer>

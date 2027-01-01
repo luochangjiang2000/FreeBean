@@ -1,6 +1,19 @@
 import AppKit
 import WebKit
 
+// Give list shortcuts to the page, but keep standard text editing in the search field.
+final class LibraryView: WKWebView {
+    override func performKeyEquivalent(with event: NSEvent) -> Bool {
+        let flags = event.modifierFlags.intersection(.deviceIndependentFlagsMask)
+        if event.type == .keyDown, flags == .command, let key = event.charactersIgnoringModifiers,
+           ["f", "a", "r"].contains(key), window?.attachedSheet == nil {
+            evaluateJavaScript("window.listShortcut?.('\(key)')")
+            return true
+        }
+        return super.performKeyEquivalent(with: event)
+    }
+}
+
 final class FreeBean: NSObject, NSApplicationDelegate, WKNavigationDelegate {
     private var window: NSWindow!
     private var home: URL?
@@ -17,6 +30,7 @@ final class FreeBean: NSObject, NSApplicationDelegate, WKNavigationDelegate {
             NSApp.terminate(nil)
             return
         }
+        NSApp.appearance = NSAppearance(named: .aqua)
         let menu = NSMenu()
         let appMenu = NSMenu()
         appMenu.addItem(withTitle: tr("隐藏", "Hide ") + title, action: #selector(NSApplication.hide(_:)), keyEquivalent: "h")
@@ -58,7 +72,7 @@ final class FreeBean: NSObject, NSApplicationDelegate, WKNavigationDelegate {
         controller.addUserScript(WKUserScript(source: "window.initialLocale = '" + tr("zh", "en") + "';\n" + script, injectionTime: .atDocumentStart, forMainFrameOnly: true))
         controller.addScriptMessageHandler(radio, contentWorld: .page, name: "bean")
         controller.addScriptMessageHandler(host, contentWorld: .page, name: "host")
-        let web = WKWebView(frame: window.contentView!.bounds, configuration: config)
+        let web = LibraryView(frame: window.contentView!.bounds, configuration: config)
         radio.view = web
         radio.home = page
         host.view = web

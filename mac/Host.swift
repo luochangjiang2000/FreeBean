@@ -69,6 +69,25 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
             chooseFolder(window, count: count, reply: reply)
             return
         }
+        if op == "locate", let folder, let ids = body["ids"] as? [Int],
+           !ids.isEmpty, ids.allSatisfy({ $0 > 0 && $0 < Int(UInt32.max) }) {
+            queue.async {
+                do {
+                    guard folder.resolvingSymlinksInPath().standardizedFileURL.path == folder.standardizedFileURL.path,
+                          FileManager.default.fileExists(atPath: folder.path) else { throw HostError("文件夹已改变，请重新选择。","Folder changed. Please choose again.") }
+                    let library = BeanLibrary(root: folder)
+                    let urls = try ids.map { try library.audioURL(id: $0) }
+                    DispatchQueue.main.async {
+                        NSWorkspace.shared.activateFileViewerSelecting(urls)
+                        reply(true, nil)
+                    }
+                } catch {
+                    let detail = error.localizedDescription
+                    DispatchQueue.main.async { reply(nil, detail) }
+                }
+            }
+            return
+        }
         if op == "reveal" {
             guard let folder, let properties = try? folder.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey]),
                   properties.isDirectory == true, properties.isPackage != true,
