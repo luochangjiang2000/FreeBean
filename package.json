@@ -1,6 +1,6 @@
 {
   "name": "freebean-desktop",
-  "version": "0.1.0-alpha.1",
+  "version": "0.1.0-alpha.2",
   "type": "module",
   "private": true,
   "scripts": {"test": "node tests/bean.mjs && node tests/manager.mjs", "build": "bash scripts/build.sh"},

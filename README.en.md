@@ -8,7 +8,7 @@ Browse your Anker soundcore Work / Feishu AI recorder (D3200) over Bluetooth on 
 
 ![FreeBean showing a synthetic local library](docs/preview-en.png)
 
-*Sample data. Local alpha 0.1.0-alpha.1. There is no notarized public binary yet.*
+*Sample data. Local alpha 0.1.0-alpha.2. There is no notarized public binary yet.*
 
 ## Why we built it
 
@@ -19,8 +19,8 @@ Developers who shared their code and device observations made this possible. We 
 ## First export
 
 1. Complete any initial setup required by the manufacturer. Record a short test, double-tap to add a mark, and stop. Disconnect Feishu, browser tabs and other recorder clients.
-2. Choose an empty folder in FreeBean. Click **Connect recorder**, grant Bluetooth permission and select your device.
-3. Select the test clip and **Export selected**. Check the files, disconnect, and play it from **Local recordings**.
+2. Click **Connect recorder**, allow Bluetooth access, and select your device. Browse or preview first.
+3. Select the test clip and click **Export selected**. On first export, use Music / FreeBean Recordings or choose another folder. You can remember it for future launches. Check the files, disconnect, and play it from **Local recordings**.
 
 FreeBean needs no account. It does not upload audio, transcribe, or modify firmware. A cloud-synced destination can still sync files. Only use recordings you are authorized to manage.
 
@@ -41,7 +41,7 @@ This installs an ad-hoc signed local build. No Python, Node, FFmpeg or backgroun
 
 ## Compatibility
 
-An earlier browser prototype exported real recordings and marks from Feishu firmware 04.92. The standalone build has passed local UI, storage and simulated transfer tests. Live Bluetooth export and cleanup still need verification in this app. Other firmware, regions and uninitialized devices are unverified.
+The standalone alpha.1 connected to Feishu firmware 04.92 and exported a short recording. The alpha.2 flow has passed simulated tests. Live retesting and device cleanup are pending. Other firmware, regions and uninitialized devices are unverified.
 
 Bluetooth only, no resume. Preview loads an entire file and depends on WebKit Ogg/Opus support. Use an external Opus player if necessary. Single-file limit: 512 MiB. Large transfers can use considerable memory.
 

@@ -21,7 +21,7 @@ func trusted(_ message: WKScriptMessage, view: WKWebView?, home: URL?) -> Bool {
         && message.frameInfo.request.url == home && view.url == home
 }
 
-/// The page sends IDs, never paths. The chosen directory is set only by NSOpenPanel.
+/// The page sends IDs, never paths. The export directory requires native confirmation.
 /// Keep WK IPC messages small even for long recordings. Operations are serialized on
 /// a worker queue; UI requests such as folder selection stay on the main thread.
 final class Host: NSObject, WKScriptMessageHandlerWithReply {
@@ -30,13 +30,14 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
     var home: URL?
     private let queue = DispatchQueue(label: "cc.tokenmind.freebean.library", qos: .userInitiated)
     private let key = "exportFolder"
+    private let trial = CommandLine.arguments.contains("--try-first-run")
     private var folder: URL?
     private let files = Transfers()
     private var choosing = false
 
     override init() {
         super.init()
-        if let path = UserDefaults.standard.string(forKey: key), path.hasPrefix("/") {
+        if !trial, let path = UserDefaults.standard.string(forKey: key), path.hasPrefix("/") {
             folder = URL(fileURLWithPath: path, isDirectory: true)
         }
     }
@@ -52,7 +53,7 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
         if op == "language" {
             if let lang = body["lang"] as? String, ["zh", "en"].contains(lang) {
                 useChinese = lang == "zh"
-                UserDefaults.standard.set(lang, forKey: "language")
+                if !trial { UserDefaults.standard.set(lang, forKey: "language") }
             }
             return reply(true, nil)
         }
@@ -63,22 +64,8 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
         guard !choosing else { return reply(nil, tr("请先完成目录选择", "Finish selecting the folder first")) }
         if op == "choose" {
             choosing = true
-            let panel = NSOpenPanel()
-            panel.canChooseDirectories = true
-            panel.canChooseFiles = false
-            panel.canCreateDirectories = true
-            panel.allowsMultipleSelection = false
-            panel.directoryURL = folder
-            panel.prompt = tr("选择导出目录", "Choose Export Folder")
-            panel.beginSheetModal(for: window) { [self] result in
-                choosing = false
-                if result == .OK, let url = panel.url, url.isFileURL {
-                    radio?.cancelDelete()
-                    folder = url.resolvingSymlinksInPath()
-                    UserDefaults.standard.set(folder?.path, forKey: key)
-                }
-                dispatch("list", body: [:], reply: reply)
-            }
+            let count = body["count"] as? Int ?? 0
+            chooseFolder(window, count: count, reply: reply)
             return
         }
         if op == "reveal" {
@@ -91,6 +78,95 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
             return reply(true, nil)
         }
         dispatch(op, body: body, reply: reply)
+    }
+
+    private func chooseFolder(_ window: NSWindow, count: Int, reply: @escaping Reply) {
+        let remember = NSButton(checkboxWithTitle: tr("下次启动时记住这个位置", "Remember this folder next time"),
+                                target: nil, action: nil)
+        remember.state = .on
+        let preview = tr("首次使用体验：位置仅本次有效，不改变原有设置。",
+                         "Preview: this folder is used only for this session.")
+        let music = FileManager.default.urls(for: .musicDirectory, in: .userDomainMask).first
+            ?? FileManager.default.homeDirectoryForCurrentUser.appendingPathComponent("Music", isDirectory: true)
+        let name = tr("自在豆录音", "FreeBean Recordings")
+        let suggested = music.appendingPathComponent(name, isDirectory: true)
+        let initialSession = radio?.connectedSession
+        let finish: (URL?, Bool) -> Void = { [self] url, create in
+            guard let url, url.isFileURL, count <= 0 || initialSession == radio?.connectedSession else {
+                choosing = false
+                return reply(["cancelled": true], nil)
+            }
+            let persist = remember.state == .on
+            let candidate = create ? url.standardizedFileURL : url.resolvingSymlinksInPath().standardizedFileURL
+            queue.async { [self] in
+                do {
+                    let fm = FileManager.default
+                    if create && !fm.fileExists(atPath: candidate.path) {
+                        // Only the suggested subfolder may be created here. Never recreate a missing mount.
+                        guard music.resolvingSymlinksInPath().standardizedFileURL.path == music.standardizedFileURL.path
+                        else { throw HostError("请手动选择文件夹。", "Please pick a folder manually.") }
+                        try fm.createDirectory(at: candidate, withIntermediateDirectories: false)
+                    }
+                    guard fm.isWritableFile(atPath: candidate.path) else {
+                        throw HostError("该位置无法写入，请换一个文件夹。", "Choose a writable folder.")
+                    }
+                    let result = try files.handle("list", [:], root: candidate)
+                    DispatchQueue.main.async { [self] in
+                        choosing = false
+                        guard count <= 0 || initialSession == radio?.connectedSession else {
+                            return reply(["cancelled": true], nil)
+                        }
+                        radio?.cancelDelete()
+                        folder = candidate
+                        if !trial {
+                            if persist { UserDefaults.standard.set(candidate.path, forKey: key) }
+                            else { UserDefaults.standard.removeObject(forKey: key) }
+                        }
+                        reply(result, nil)
+                    }
+                } catch {
+                    let detail = error.localizedDescription
+                    DispatchQueue.main.async { [self] in
+                        choosing = false
+                        reply(nil, detail)
+                    }
+                }
+            }
+        }
+
+        func browse() {
+            let panel = NSOpenPanel()
+            panel.canChooseDirectories = true
+            panel.canChooseFiles = false
+            panel.canCreateDirectories = true
+            panel.allowsMultipleSelection = false
+            panel.directoryURL = folder ?? music
+            panel.prompt = count > 0 ? tr("导出到这里", "Export Here") : tr("选择导出目录", "Choose Export Folder")
+            if trial { panel.message = preview }
+            else {
+                panel.accessoryView = remember
+                panel.isAccessoryViewDisclosed = true
+            }
+            panel.beginSheetModal(for: window) { result in finish(result == .OK ? panel.url : nil, false) }
+        }
+
+        guard count > 0 else { return browse() }
+        let alert = NSAlert()
+        alert.messageText = tr("导出 \(count) 条录音", "Export \(count) recording\(count == 1 ? "" : "s")")
+        alert.informativeText = tr("保存到「音乐 / \(name)」\n\n音频和标记一起保存，设备原件保留。",
+                                   "Save to Music / \(name)\n\nAudio and marks are saved together. Originals stay on your recorder.")
+        if trial { alert.informativeText += "\n\n" + preview }
+        else { alert.accessoryView = remember }
+        alert.addButton(withTitle: tr("导出", "Export"))
+        alert.addButton(withTitle: tr("其他文件夹…", "Other Folder…"))
+        alert.addButton(withTitle: tr("取消", "Cancel")).keyEquivalent = "\u{1b}"
+        alert.beginSheetModal(for: window) { result in
+            switch result {
+            case .alertFirstButtonReturn: finish(suggested, true)
+            case .alertSecondButtonReturn: browse()
+            default: finish(nil, false)
+            }
+        }
     }
 
     private func dispatch(_ op: String, body: [String: Any], reply: @escaping Reply) {
@@ -107,7 +183,11 @@ final class Host: NSObject, WKScriptMessageHandlerWithReply {
             } catch {
                 files.clear()
                 let detail = error.localizedDescription
-                DispatchQueue.main.async { reply(nil, detail) }
+                DispatchQueue.main.async {
+                    if op == "list" {
+                        reply(["folder": "", "records": [], "unavailable": true] as [String: Any], nil)
+                    } else { reply(nil, detail) }
+                }
             }
         }
     }
@@ -131,7 +211,8 @@ private final class Transfers {
     func handle(_ op: String, _ body: [String: Any], root: URL?) throws -> Any {
         if op == "clear" { clear(); return true }
         if op == "list", root == nil { return ["folder": "", "records": []] as [String: Any] }
-        guard let root, (try? root.resourceValues(forKeys: [.isDirectoryKey, .isSymbolicLinkKey]).isDirectory) == true,
+        guard let root, let attrs = try? root.resourceValues(forKeys: [.isDirectoryKey, .isPackageKey, .isSymbolicLinkKey]),
+              attrs.isDirectory == true, attrs.isPackage != true, attrs.isSymbolicLink != true,
               root.resolvingSymlinksInPath().standardizedFileURL.path == root.standardizedFileURL.path else {
             throw HostError("请先选择有效的导出目录", "Please choose an available export folder")
         }

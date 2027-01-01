@@ -20,6 +20,9 @@ const nav=[...document.querySelectorAll('[data-tab]')]
 const audio=$('audio')
 const table=document.querySelector('.table')
 const tools=document.querySelector('.tools')
+const recorder=document.querySelector('.recorder')
+const hardware=document.querySelector('.hardware')
+let unavailable=false
 let library=[],folder='',client=null,tab='local',rows=[],busy=false,soundURL=null,transfer='',done=0
 const selected=new Set()
 const proofs=new Map()
@@ -53,8 +56,8 @@ function translate(english) {
     date:t('录音时间 · 本地时区','Recorded · local time'),duration:t('时长','Length'),
     marksLabel:t('标记','Marks'),state:t('状态','Status'),abort:t('中止传输','Stop transfer'),
     motto:t('让你的录音，回到你手里。','Your recordings, back in your hands.'),
-    pitch:t('选一个保存录音的文件夹，再通过蓝牙连接录音豆。音频和双击标记一起导出，原件保留在豆里。','Choose a folder and connect your D3200 over Bluetooth. Export audio and double-tap marks together, keeping the originals on your recorder.'),
-    start:t('选择导出文件夹','Choose export folder')
+    pitch:t('通过蓝牙连接安克录音豆，浏览、试听和导出录音。','Connect your soundcore Work over Bluetooth to browse, listen and export.'),
+    start:t('连接录音豆','Connect recorder'),tips:t('如何连接？','How do I connect?')
   }
   for(const [id,label] of Object.entries(keys)) ($(id).querySelector('b')||$(id)).textContent=label
   $('search').placeholder=t('搜索日期或录音编号','Search by date or recording ID')
@@ -64,7 +67,7 @@ function translate(english) {
   const opts=[t('最新在前','Newest first'),t('最早在前','Oldest first'),t('最长在前','Longest first'),t('最短在前','Shortest first')]
   ;[...$('order').options].forEach((o,i)=>o.textContent=opts[i])
   call('language',{lang:english?'en':'zh'}).catch(e=>note(String(e),true))
-  note(t('私人录音请选非同步文件夹。自在豆不会上传录音。','FreeBean never uploads audio. Choose a non-synced folder for private recordings.'))
+  note(t('无需注册 · 本地运行 · 免费开源','No account · Runs locally · Free and open source'))
 }
 function setTab(key) {
   tab=key
@@ -76,14 +79,16 @@ function controls() {
   const active=online(), chosen=picked(), clean=tab==='clean'
   $('bar').hidden=tab==='local'||!active
   $('selected').textContent=t('已选 '+chosen.length+' 条',chosen.length+' selected')
-  $('copy').hidden=$('move').hidden=clean
-  $('copy').disabled=busy||!folder||!chosen.some(r=>r.stage==='new')||chosen.some(r=>r.stage==='error')
+  $('copy').hidden=clean
+  $('copy').disabled=busy||!chosen.some(r=>r.stage==='new'||r.stage==='device')||chosen.some(r=>r.stage==='error')
   $('move').disabled=busy||!folder||!chosen.length||chosen.some(r=>r.stage==='error')
+  $('remove').hidden=!folder
+  $('move').hidden=clean||!folder
   $('remove').disabled=busy||!folder||!chosen.length||chosen.some(r=>r.stage!=='imported')
   $('all').checked=chosen.length>0&&chosen.length===rows.length
   $('all').indeterminate=chosen.length>0&&chosen.length<rows.length
   $('all').disabled=busy||!rows.length
-  for(const id of ['refresh','connect','disconnect','search','order','help','choose','start','lang']) $(id).disabled=busy
+  for(const id of ['refresh','connect','disconnect','search','order','help','choose','start','lang','tips']) $(id).disabled=busy
   $('reveal').disabled=busy||!folder
   for(const el of document.querySelectorAll('#files button,#files input')) el.disabled=busy
   for(const el of nav) el.disabled=busy||(!active&&el.dataset.tab!=='local')
@@ -105,11 +110,13 @@ function showDevice({connected,device:d}) {
 function render() {
   const state=client?.snapshot()||{}
   showDevice(state)
-  const devices=state.connected?inventory(state.files,library):[]
+  const devices=state.connected?inventory(state.files,folder?library:null):[]
   const groups={device:devices,new:devices.filter(r=>r.stage==='new'),clean:devices.filter(r=>r.stage==='imported'),local:library}
-  if(!state.connected&&tab!=='local') setTab('local')
+  if(!state.connected&&tab!=='local') { setTab('local'); if(!folder) closePlayer() }
+  if(state.connected&&!folder&&tab!=='device') setTab('device')
   for(const b of nav) {
     const key=b.dataset.tab
+    b.hidden=!folder&&key!=='device'
     b.setAttribute('aria-current',tab===key?'page':'false')
     b.querySelector('span').textContent=key==='local'||state.connected?groups[key].length:''
   }
@@ -117,18 +124,22 @@ function render() {
   rows=groups[tab].filter(r=>[r.id,date(r.id),r.name].join(' ').toLowerCase().includes(query))
   rows.sort(({newest:(a,b)=>b.id-a.id,oldest:(a,b)=>a.id-b.id,longest:(a,b)=>b.ms-a.ms,shortest:(a,b)=>a.ms-b.ms})[$('order').value])
   const local=tab==='local'
-  const welcome=local&&!folder
+  const welcome=!state.connected&&!folder
+  document.body.classList.toggle('first',welcome)
+  if(welcome) $('hero').append(recorder)
+  else hardware.prepend(recorder)
+  $('state').hidden=!folder
   $('heading').textContent=welcome?t('欢迎使用自在豆','Welcome to FreeBean'):words[tab]
   $('summary').textContent=welcome?t('安克录音豆 · 本地文件管理','Local file manager for soundcore Work'):total(rows.length)+'　'+duration(rows.reduce((s,r)=>s+r.ms,0))
   $('welcome').hidden=!welcome
   table.hidden=tools.hidden=welcome
   $('refresh').hidden=welcome
-  document.querySelector('.destination').hidden=welcome
+  document.querySelector('.destination').hidden=!folder
   const shortPath=folder.length>46?'…/'+folder.split('/').slice(-2).join('/'):folder
   $('reveal').querySelector('b').textContent=shortPath||t('还没有选择导出位置','No export folder selected')
   $('reveal').title=folder
   $('choose').textContent=folder?t('更改位置','Change folder'):t('选择文件夹','Choose folder')
-  $('copyNew').hidden=local||tab==='clean'||!!query
+  $('copyNew').hidden=!folder||local||tab==='clean'||!!query
   $('copyNew').disabled=busy||!groups.new.length||!folder
   $('copyNew').onclick=()=>run(()=>copy(groups.new))
   $('empty').hidden=!!rows.length
@@ -168,6 +179,7 @@ function render() {
     info.append(title,detail)
     tr.insertCell().textContent=row.ms?duration(row.ms):'—'
     tr.insertCell().textContent=row.marks?.length??'—'
+    if(!folder) continue
     const tag=document.createElement('span')
     tag.className='tag '+row.stage
     tag.textContent=words[row.stage]
@@ -176,11 +188,15 @@ function render() {
   }
   controls()
 }
-async function load(op='list') {
+async function load(op='list',args) {
   try {
-    const result=await call(op)
+    const result=await call(op,args)
+    if(result.cancelled) return false
+    unavailable=!!result.unavailable
     folder=result.folder
     library=result.records
+    if(unavailable) note(t('原保存位置不可用，仍可连接和试听。导出时请重新选择。','Previous folder unavailable. Browse now and choose a folder on export.'),true)
+    return true
   } catch(e) {
     folder=''
     library=[]
@@ -189,6 +205,7 @@ async function load(op='list') {
 }
 function reset() {
   const old=client
+  if(!folder&&soundURL) closePlayer()
   client=null
   proofs.clear()
   old?.disconnect()
@@ -225,7 +242,7 @@ async function connect() {
     if(!s.connected&&!s.connecting&&s.deviceName) {
       proofs.clear()
       if($('modal').open) $('modal').close('cancel')
-      if(!busy) {note(t('已断开，仍可回听本机文件。','Disconnected. Local files are still available.'));render()}
+      if(!busy) {note(t('已断开，请重新连接。','Disconnected. Reconnect to browse the recorder.'));render()}
     }
     if(s.connected && s.export?.status==='downloading') {
       note(transfer+'　'+s.export.progress+'%')
@@ -236,7 +253,7 @@ async function connect() {
   await load()
   guard()
   setTab('device')
-  note(folder?t('先试听或导出一条短录音，核对设备时间。','Try a short recording first and check its timestamp.'):t('请选择保存录音的文件夹。','Choose a folder for exports.'))
+  if(!unavailable) note(t('点击播放键试听，勾选后可导出。设备上的原件会保留。','Play a recording or select recordings to export. Export keeps originals.'))
 }
 async function read(row,label) {
   guard()
@@ -264,6 +281,22 @@ function encode(blob) {
   })
 }
 async function copy(list) {
+  if(!list.length) return
+  guard()
+  if(!folder) {
+    let chosen
+    try { chosen=await load('choose',{count:list.length}) }
+    catch(e) {note(e.message||String(e),true);return}
+    if(!chosen) return note(t('已取消导出，保留原来的勾选。','Export cancelled. Your selection is unchanged.'))
+    guard()
+    // The chosen folder may already contain some or all of this selection.
+    const current=new Map(inventory(client.snapshot().files,library).map(r=>[r.id,r]))
+    list=list.map(r=>current.get(r.id)?.ms===r.ms?current.get(r.id):null)
+    if(list.some(r=>!r||r.stage==='error')) {
+      note(t('所选录音与本机副本有冲突，未导出。请检查或更改保存位置。','Conflicting local copies. Check the folder or change it. Nothing exported.'),true)
+      return
+    }
+  }
   const fresh=list.filter(r=>r.stage==='new')
   for(const [i,r] of fresh.entries()) {
     const {ogg,marks}=await read(r,t('正在导出 ','Exporting ')+(i+1)+' / '+fresh.length)
@@ -274,7 +307,9 @@ async function copy(list) {
   }
   await load()
   selected.clear()
-  note(t('已导出 '+fresh.length+' 条新录音，设备原件保留。',fresh.length+' exported. Originals remain on your recorder.'))
+  const skipped=list.length-fresh.length
+  note(t('已导出 '+fresh.length+' 条'+(skipped?'，跳过已有的 '+skipped+' 条':'')+'，设备原件保留。',
+    fresh.length+' exported. '+(skipped?skipped+' already saved. ':'')+'Originals kept.'))
 }
 function promptUser(title,reason,list=[]) {
   const modal=$('modal')
@@ -372,7 +407,7 @@ async function play(row) {
   catch(e) {note(t('此系统暂时无法试听，请导出后用支持 Opus 的播放器打开。','Preview unavailable. Export and use an Opus player.'),true)}
 }
 $('closePlayer').onclick=closePlayer
-$('connect').onclick=()=>run(connect)
+$('start').onclick=$('connect').onclick=()=>run(connect)
 $('disconnect').onclick=$('abort').onclick=()=>{reset();render();note(t('已断开。','Disconnected.'))}
 $('refresh').onclick=()=>run(async()=>{
   selected.clear()
@@ -391,16 +426,18 @@ $('all').onchange=()=>{
 for(const b of nav) b.onclick=()=>{setTab(b.dataset.tab);render()}
 for(const id of ['order','search']) $(id).oninput=()=>{selected.clear();render()}
 $('reveal').onclick=()=>run(()=>call('reveal'))
-$('choose').onclick=$('start').onclick=()=>run(async()=>{
+$('choose').onclick=()=>run(async()=>{
+  if(!await load('choose')) return
   closePlayer()
   selected.clear()
-  await load('choose')
   if(folder) note(t('将保存 Ogg 原音、JSON 和 CSV 标记。','Exports include Ogg audio, JSON and CSV marks.'))
 })
 $('lang').onclick=()=>{closePlayer();translate(document.documentElement.lang!=='en');render()}
+$('tips').onclick=()=>promptUser(t('如何连接安克录音豆？','Connect your D3200'),t(
+  '1. 确认录音已结束。将录音豆放回有电的充电舱，再取出放在 Mac 旁。\n\n2. 断开飞书、旧网页和其他录音管理器，不用解绑设备。\n\n3. 点「连接录音豆」，允许蓝牙访问，选中自己的设备。','1. Stop recording. Place the recorder in its charged case, then take it out near your Mac.\n\n2. Disconnect other apps or tabs. Do not unbind the recorder.\n\n3. Click Connect recorder, allow Bluetooth access and select your D3200.'))
 $('help').onclick=()=>promptUser(t('自在豆 · 使用说明','FreeBean guide'),t(
-  '1. 结束录音，断开飞书和其他客户端。唤醒录音豆，点击连接。\n\n2. 选择导出目录，先复制一条短录音。标记可以点击跳转。设备上的长录音需要先读完才能试听。\n\n3. 移动会先导出，再核验并请你确认是否删除原件。只允许清理与本机副本一致的设备录音。\n\n4. 本地时间来自设备，换时区可能导致显示变化。自在豆不上传数据，请注意所选文件夹的云同步设置。\n\n非官方应用。感谢 Recording Bean Web、Soundcore 和 BeanPod 开源社区。',
-  '1. Stop recording, disconnect Feishu or other clients, then wake and connect your recorder.\n\n2. Select a folder and export a short test recording. Preview loads the entire file first. Click marks to seek.\n\n3. Move exports, verifies and asks you to confirm removal. Only matching local copies qualify.\n\n4. Dates use local time. FreeBean never uploads audio. Check cloud sync settings for your folder.\n\nUnofficial app. Thanks to Recording Bean Web, Soundcore and BeanPod.'))
+  '1. 结束录音，断开飞书和其他客户端。唤醒录音豆，点击连接。\n\n2. 连接后可直接试听。勾选录音，点「导出所选」时再选文件夹。标记可以点击跳转。设备上的长录音需要先读完才能试听。\n\n3. 移动会先导出，再核验并请你确认是否删除原件。只允许清理与本机副本一致的设备录音。\n\n4. 本地时间来自设备，换时区可能导致显示变化。自在豆不上传数据，请注意所选文件夹的云同步设置。\n\n非官方应用。感谢 Recording Bean Web、Soundcore 和 BeanPod 开源社区。',
+  '1. Stop recording, disconnect Feishu or other clients, then wake and connect your recorder.\n\n2. Browse first. Choose a destination when you click Export selected. Preview loads the entire file first. Click marks to seek.\n\n3. Move exports, verifies and asks you to confirm removal. Only matching local copies qualify.\n\n4. Dates use local time. FreeBean never uploads audio. Check cloud sync settings for your folder.\n\nUnofficial app. Thanks to Recording Bean Web, Soundcore and BeanPod.'))
 window.addEventListener('pagehide',()=>{closePlayer();reset()})
 translate(!(window.initialLocale||navigator.language).toLowerCase().startsWith('zh'))
 run(load)

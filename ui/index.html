@@ -7,7 +7,7 @@
 <title>自在豆 FreeBean</title>
 <style>/*STYLE*/</style>
 </head>
-<body>
+<body class="first">
 <aside>
   <div class="brand"><svg width="30" height="30" viewBox="0 0 30 30" aria-hidden="true"><circle cx="15" cy="15" r="14" fill="#def9f7"/><path d="M6 13v4m4.5-8v12m4.5-9v6m4.5-11v16m4.5-10v4" stroke="#0c4951" stroke-width="2.6" stroke-linecap="round"/><circle cx="24" cy="9.5" r="1.7" fill="#f67d49"/></svg>FreeBean <small>自在豆</small></div>
   <section class="hardware">
@@ -57,9 +57,11 @@
     <button id="reveal"><i data-icon="folder"></i><b></b></button><button id="choose"></button>
   </section>
   <div id="welcome" hidden>
-    <div id="intro"><div class="art" aria-hidden="true"><i data-icon="disc"></i><svg width="104" height="50" viewBox="0 0 104 50"><path d="M5 23v4m8-11v18m8-24v30m8-22v14m8-25v36m8-28v20m8-14v8m8-5v2m7-1h30m-8-8 8 8-8 8" stroke="currentColor" stroke-linecap="round" stroke-width="3.5" stroke-linejoin="round" fill="none"/></svg><i data-icon="folder"></i></div>
-      <h2 id="motto"></h2><p id="pitch"></p>
-      <button class="primary" id="start"></button>
+    <div id="intro">
+      <div id="hero" aria-hidden="true"></div>
+      <h1 id="motto"></h1><p id="pitch"></p>
+      <button class="primary" id="start" disabled></button>
+      <button id="tips"></button>
     </div>
   </div>
   <section class="tools">
@@ -77,7 +79,7 @@
   </section>
   <section class="bar" id="bar" hidden>
     <span id="selected"></span>
-    <button id="copy"></button><button id="move"></button>
+    <button class="primary" id="copy"></button><button id="move"></button>
     <button class="danger" id="remove"></button>
   </section>
   <footer><div><output role="status" id="status"></output><progress id="progress" max="100" hidden></progress></div><button hidden id="abort"></button></footer>

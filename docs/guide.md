@@ -6,7 +6,7 @@
 
 自在豆通过蓝牙读取已经结束的录音。先按厂商说明完成设备要求的激活或绑定。断开飞书和其他管理器，再点「连接录音豆」。不必为了测试而解绑、重置或升级固件，解绑可能清除未同步文件。
 
-选择一个专用文件夹。第一条先录 20 秒，说「开始」，中间双击两次做两处标记，最后说「结束」。停止录音，导出，打开文件夹，再断开录音豆试听。设备可能把非常接近的两次标记合并，测试时请隔几秒。
+第一条先录 20 秒，说「开始」，中间双击两次做两处标记，最后说「结束」。停止录音，连接后先试听。勾选并点「导出所选」时，才会提示保存位置。取消后勾选仍在。未选位置时不显示导出状态，选好后会先比对目录里的文件。下次启动若已记住目录，可在「本机录音」浏览并点击「更改位置」。设备可能把非常接近的两次标记合并，测试时请隔几秒。
 
 ## 没找到录音豆？
 
@@ -41,13 +41,13 @@ FreeBean-1700000000/
 
 | 环境 / Environment | 已有证据 / Evidence | 尚待验证 / Pending |
 |---|---|---|
-| 飞书 D3200 04.92 | 网页原型曾成功导出，独立版已用样本验过本地存储 / Browser prototype export and standalone storage check | FreeBean 真机传输、清理 / Live transfer and cleanup |
+| 飞书 D3200 04.92 | alpha.1 已导出短录音，alpha.2 已连接并读取列表 / Export in alpha.1, listing in alpha.2 | alpha.2 首次导出、清理 / First export and cleanup |
 | 其他版本 / Other firmware | 尚无本项目实测 / No local result | 连接、文件列表、下载、标记 / Discovery, listing, audio, marks |
 | macOS | Apple Silicon 本机启动、双语切换、合成音频校验 / Apple Silicon launch, locale switching, synthetic audio | 其他机器与系统版本 / Other Macs and OS versions |
 
 ## English quick reference
 
 - Complete any manufacturer-required setup first. Stop recording, disconnect other apps, check macOS Bluetooth permission and wake the device. Do not unbind or reset for troubleshooting. Unsynced files can be lost.
-- Choose a dedicated directory per device. Start with a disposable 20-second clip with two marks a few seconds apart. Export, disconnect and verify playback. Keep the app open and the Mac awake during transfer.
+- Start with a disposable 20-second clip with two marks a few seconds apart. Connect and preview. Click Export selected and choose a dedicated directory per device, then disconnect and verify playback. Keep the app open and the Mac awake during transfer.
 - The example above uses UTC. Filenames use local time. JSON contains the recording ID (Unix seconds), length and mark offsets in milliseconds, time zone offset in seconds, byte count and SHA-256. CSV contains one-based mark numbers and relative milliseconds. Preserve all three filenames. Edit a separate copy.
 - The Backed up view lists candidates. Cleanup compares audio, marks and duration before prompting. Cancel keeps both copies. You cannot delete unexported recordings. If interrupted, reconnect and inspect the list. Do not repeatedly press delete.

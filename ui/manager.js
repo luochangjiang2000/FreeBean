@@ -1,11 +1,11 @@
 import {bleText as t} from './protocol.js'
 
 export function inventory(files, library) {
-  const byId = new Map(library.map(item => [item.id, item]))
+  const byId = new Map((library??[]).map(item => [item.id, item]))
   return files.map(file => {
     const id = file.fileId
     const local = byId.get(id)
-    const stage = !local ? 'new' : local.ms !== file.sizeBytes ? 'error' : local.stage
+    const stage = library == null ? 'device' : !local ? 'new' : local.ms !== file.sizeBytes ? 'error' : local.stage
     return { id, ms: file.sizeBytes, stage, device:true,
       marks: stage === 'error' ? undefined : local?.marks }
   })

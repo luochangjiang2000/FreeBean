@@ -10,7 +10,7 @@ final class Preview: NSObject, WKNavigationDelegate {
         destination = dest
         let config = WKWebViewConfiguration()
         config.websiteDataStore = .nonPersistent()
-        let fixture = """
+        var fixture = """
         window.freebean={call:async(op)=> {
           if(op==='language')return true;
           if(op!=='list') throw Error('no device access in preview');
@@ -19,6 +19,9 @@ final class Preview: NSObject, WKNavigationDelegate {
           }))};
         }}
         """
+        if language == "flow" {
+            fixture = "window.freebean={call:async()=>({folder:'',records:[]})}"
+        }
         config.userContentController.addUserScript(WKUserScript(source:fixture,injectionTime:.atDocumentStart,forMainFrameOnly:true))
         view = WKWebView(frame: NSRect(x:0,y:0,width:1040,height:730),configuration:config)
         view.appearance = NSAppearance(named:.aqua)
@@ -28,6 +31,19 @@ final class Preview: NSObject, WKNavigationDelegate {
     }
     func webView(_ webView: WKWebView, didFinish navigation: WKNavigation!) {
         let lang = CommandLine.arguments[3]
+        if lang == "flow" {
+            let test = try! String(contentsOf:destination, encoding:.utf8)
+            view.callAsyncJavaScript(test, arguments:[:], in:nil, in:.page) { result in
+                switch result {
+                case .success(let ok):
+                    guard ok as? Bool == true else {exit(1)}
+                    print("Connection-first flow, folder cancellation, reclassification and repeat export passed")
+                    exit(0)
+                case .failure(let error): print(error as NSError); exit(1)
+                }
+            }
+            return
+        }
         view.evaluateJavaScript("""
           if(document.documentElement.lang!=='\(lang)') document.getElementById('lang').click();
           document.querySelectorAll('tbody tr').length===5 && !document.getElementById('connect').disabled &&
@@ -46,7 +62,7 @@ final class Preview: NSObject, WKNavigationDelegate {
 }
 let application=NSApplication.shared
 let args=CommandLine.arguments
-guard args.count == 4, ["zh-CN","en"].contains(args[3]) else { exit(2) }
+guard args.count == 4, ["zh-CN","en","flow"].contains(args[3]) else { exit(2) }
 let preview=Preview(URL(fileURLWithPath:args[1]),URL(fileURLWithPath:args[2]),args[3])
 DispatchQueue.main.asyncAfter(deadline:.now()+10){exit(1)}
 application.run()
